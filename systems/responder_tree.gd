@@ -326,31 +326,37 @@ func _rebuild_input_map( force_full:bool = true ) -> void:
 # Front write stays, then the startup map fills a name nobody wrote. A row that already matches is left in place.
 func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 	var claimed:Dictionary[StringName, bool] = {}
+	var filling:bool = effective_map.actions.is_empty()
 	var layers:Array[CustomInputMap] = []
 	_collect_maps( root, layers )
 	layers.reverse()
 	for layer:CustomInputMap in layers:
 		var share:bool = _shares_row( layer )
-		for action_name:StringName in layer.get_action_names():
+		for action_name:StringName in layer.actions:
 			if claimed.has( action_name ):
 				continue
 
 			claimed[action_name] = true
+			var layer_row:InputAction = layer.actions[action_name]
 			if effective_map.project_action( action_name,
-						layer.get_action( action_name ), share ):
+						layer_row, share, filling ):
 				dirty[action_name] = true
 
 	var baseline:CustomInputMap = CustomInputMap.engine_baseline()
-	for action_name:StringName in baseline.get_action_names():
+	for action_name:StringName in baseline.actions:
 		if claimed.has( action_name ):
 			continue
 
 		claimed[action_name] = true
+		var baseline_row:InputAction = baseline.actions[action_name]
 		if effective_map.project_action( action_name,
-					baseline.get_action( action_name ), true ):
+					baseline_row, true, filling ):
 			dirty[action_name] = true
 
-	var present:Array[StringName] = effective_map.get_action_names()
+	if effective_map.actions.size() == claimed.size():
+		return
+
+	var present:Array[StringName] = effective_map.actions.keys()
 	for action_name:StringName in present:
 		if claimed.has( action_name ):
 			continue
@@ -369,12 +375,12 @@ func _compose_names(
 		var winner:CustomInputMap = _front_map( root, action_name )
 		var source:CustomInputMap = winner
 		var share:bool = false
-		if winner == null and baseline.has_action( action_name ):
+		if winner == null and baseline.actions.has( action_name ):
 			source = baseline
 			share = true
 
 		if source == null:
-			if effective_map.has_action( action_name ):
+			if effective_map.actions.has( action_name ):
 				effective_map.release_action( action_name )
 				dirty[action_name] = true
 			elif InputMap.has_action( action_name ):
@@ -384,8 +390,8 @@ func _compose_names(
 		if winner != null:
 			share = _shares_row( winner )
 
-		if effective_map.project_action(
-				action_name, source.get_action( action_name ), share ):
+		var source_row:InputAction = source.actions[action_name]
+		if effective_map.project_action( action_name, source_row, share ):
 			dirty[action_name] = true
 
 
@@ -397,7 +403,7 @@ func _front_map( record:Responder, action_name:StringName ) -> CustomInputMap:
 		if found != null:
 			return found
 
-	if record.contributes_map() and record.input_map.has_action( action_name ):
+	if record.contributes_map() and record.input_map.actions.has( action_name ):
 		return record.input_map
 
 	return null
@@ -411,7 +417,7 @@ func _shares_row( layer:CustomInputMap ) -> bool:
 # An unchanged name is already on the engine. A name that left the table has to leave the engine with it.
 func _write_dirty( dirty:Dictionary[StringName, bool] ) -> void:
 	for action_name:StringName in dirty:
-		if effective_map.has_action( action_name ):
+		if effective_map.actions.has( action_name ):
 			effective_map.apply_action( action_name )
 		elif InputMap.has_action( action_name ):
 			InputMap.erase_action( action_name )

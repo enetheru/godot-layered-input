@@ -15,7 +15,7 @@ extends Resource
 ## [br][br]
 ## There is no implicit project-settings base map — only maps contributed by
 ## active responders. Create `.tres` assets by hand and assign them on responders.
-## [br]Action names are the keys of [member _actions], in the same order as
+## [br]Action names are the keys of [member actions], in the same order as
 ## [method get_action_names].
 
 
@@ -37,14 +37,15 @@ static var _engine_baseline:CustomInputMap
 
 
 ## Maps action names to [InputAction] definitions (or [code]null[/code]).
+## [br]This is the map. Compose reads it directly.
 ## [br][code]null[/code] is a name-only placeholder (panel “add name” with no
 ## events yet). An empty [InputAction] resource is also legal (Inspector).
 ## [br][b]Editor note:[/b] in-place [code]dict[k]=…[/code] edits do [i]not[/i]
-## refresh the Inspector dictionary; mutate via the methods below (they call
-## [method refresh_actions_inspector] on structure changes).
-@export var _actions:Dictionary[StringName, InputAction] = {}:
+## refresh the Inspector dictionary; editor edits go through the methods below
+## (they call [method refresh_actions_inspector] on structure changes).
+@export var actions:Dictionary[StringName, InputAction] = {}:
 	set( value ):
-		_actions = value
+		actions = value
 		emit_changed()
 
 
@@ -55,7 +56,7 @@ static var _engine_baseline:CustomInputMap
 #      ██████    ████   ███████ ██   ██ ██   ██ ██ ██████  ███████ ███████     #
 func                        ________OVERRIDES________              ()->void:pass
 
-## The inspector has no revert on this map. [member _actions] would otherwise
+## The inspector has no revert on this map. [member actions] would otherwise
 ## revert to an empty dictionary and wipe the layer.
 func _property_can_revert( _property:StringName ) -> bool:
 	return false
@@ -76,52 +77,6 @@ func                        __Query__________________              ()->void:pass
 # │| (_) | || / -_) '_| || |
 # │ \__\_\\_,_\___|_|  \_, |
 # ╰────────────────────|__/───
-
-## True if the action name exists (value may still be null — treated as empty def).
-func has_action( action_name:StringName ) -> bool:
-	return _actions.has( action_name )
-
-
-## True if the action name exists and has a non-null [InputAction] definition.
-func has_action_def( action_name:StringName ) -> bool:
-	return _actions.get( action_name ) != null
-
-
-## The [InputAction] for [param action_name], or null if missing / placeholder.
-func get_action( action_name:StringName ) -> InputAction:
-	return _actions.get( action_name )
-
-
-## equivalent to Dictionary.keys()
-func get_action_names() -> Array[StringName]:
-	return _actions.keys()
-
-
-## equivalent to Dictionary.values()
-func get_actions() -> Array[InputAction]:
-	return _actions.values()
-
-
-## Returns deadzone, or [constant DEFAULT_DEADZONE] when missing/null (no warning).
-## Null definitions are intentional placeholders — same as a default-constructed def.
-func get_action_deadzone( action_name:StringName ) -> float:
-	var ia:InputAction = _actions.get( action_name )
-	# Resources: prefer null-check over [method @GlobalScope.is_instance_valid]
-	# (editor proxies can lie; see InputMapEditor open_maps notes).
-	return ia.deadzone if ia != null else DEFAULT_DEADZONE
-
-
-## Copy of stored events (never aliases the live [member InputAction.events] array).
-func get_action_events( action_name:StringName ) -> Array[InputEvent]:
-	var ia:InputAction = _actions.get( action_name )
-	var out:Array[InputEvent] = []
-	if ia == null:
-		return out
-	out.assign( ia.events )
-	return out
-
-#endregion Query
-
 
 #region Mutate
 #MARK: Mutate
@@ -146,15 +101,15 @@ static func is_trivial_action_def( ia:InputAction ) -> bool:
 	return true
 
 
-## Force the Inspector to see `_actions` updates after in-place dict edits.
+## Force the Inspector to see `actions` updates after in-place dict edits.
 ## Shallow-copies the dictionary (same [InputAction] instances) so
 ## [code]EditorPropertyDictionary[/code] receives a property write, then
 ## [method Object.notify_property_list_changed].
 func refresh_actions_inspector() -> void:
 	var copy:Dictionary[StringName, InputAction] = {}
-	for k:StringName in _actions:
-		copy[k] = _actions[k]
-	_actions = copy
+	for k:StringName in actions:
+		copy[k] = actions[k]
+	actions = copy
 	notify_property_list_changed()
 
 
@@ -169,9 +124,9 @@ func notify_actions_values_changed() -> void:
 func ensure_action_name( action_name:StringName ) -> void:
 	assert( not String( action_name ).is_empty(),
 			"CustomInputMap.ensure_action_name: empty action_name" )
-	if _actions.has( action_name ):
+	if actions.has( action_name ):
 		return
-	_actions[action_name] = null
+	actions[action_name] = null
 	refresh_actions_inspector()
 
 
@@ -182,11 +137,11 @@ func ensure_action(
 			deadzone:float = DEFAULT_DEADZONE ) -> InputAction:
 	assert( not String( action_name ).is_empty(),
 			"CustomInputMap.ensure_action: empty action_name" )
-	var ia:InputAction = _actions.get( action_name )
+	var ia:InputAction = actions.get( action_name )
 	if ia != null:
 		return ia
 	ia = InputAction.new( deadzone )
-	_actions[action_name] = ia
+	actions[action_name] = ia
 	refresh_actions_inspector()
 	return ia
 
@@ -202,7 +157,7 @@ func add_action(
 			events:Array[InputEvent] = [] ) -> InputAction:
 	assert( not String( action_name ).is_empty(),
 			"CustomInputMap.add_action: empty action_name" )
-	var ia:InputAction = _actions.get( action_name )
+	var ia:InputAction = actions.get( action_name )
 	if ia != null:
 		push_warning( "CustomInputMap.add_action:",
 				"action '%s' already exists (deadzone %s)" % [action_name, ia.deadzone] )
@@ -216,7 +171,7 @@ func add_action(
 	# New name, no events, default deadzone → null placeholder (panel-style).
 	# Inspector may still author an empty InputAction resource separately.
 	if events.is_empty() and is_equal_approx( deadzone, DEFAULT_DEADZONE ):
-		_actions[action_name] = null
+		actions[action_name] = null
 		refresh_actions_inspector()
 		return null
 	# Key may exist with null value — materialize instead of no-op.
@@ -233,7 +188,7 @@ func add_action(
 func erase_action( action_name:StringName ) -> void:
 	assert( not String( action_name ).is_empty(),
 			"CustomInputMap.erase_action: empty action_name" )
-	if not _actions.erase( action_name ):
+	if not actions.erase( action_name ):
 		push_warning( "CustomInputMap.erase_action: action '%s' not found" % action_name )
 		return
 	refresh_actions_inspector()
@@ -249,19 +204,19 @@ func rename_action( old_name:StringName, new_name:StringName ) -> void:
 			"CustomInputMap.rename_action: empty new_name" )
 	if old_name == new_name:
 		return
-	if not _actions.has( old_name ):
+	if not actions.has( old_name ):
 		push_warning(
 				"CustomInputMap.rename_action: action '%s' not found" % old_name )
 		return
-	if _actions.has( new_name ):
+	if actions.has( new_name ):
 		push_warning(
 				"CustomInputMap.rename_action: target '%s' already exists"
 				% new_name )
 		return
-	var ia:InputAction = _actions[old_name]
+	var ia:InputAction = actions[old_name]
 	@warning_ignore( "return_value_discarded" )
-	_actions.erase( old_name )
-	_actions[new_name] = ia
+	actions.erase( old_name )
+	actions[new_name] = ia
 	refresh_actions_inspector()
 
 
@@ -272,15 +227,15 @@ func reorder_actions( ordered_names:Array[StringName] ) -> void:
 	var next:Dictionary[StringName, InputAction] = {}
 	var seen:Dictionary = {}
 	for k:StringName in ordered_names:
-		if not _actions.has( k ) or seen.has( k ):
+		if not actions.has( k ) or seen.has( k ):
 			continue
-		next[k] = _actions[k]
+		next[k] = actions[k]
 		seen[k] = true
-	for k:StringName in _actions:
+	for k:StringName in actions:
 		if seen.has( k ):
 			continue
-		next[k] = _actions[k]
-	_actions = next
+		next[k] = actions[k]
+	actions = next
 	notify_property_list_changed()
 
 
@@ -308,7 +263,7 @@ func erase_action_event( action_name:StringName, event:InputEvent ) -> void:
 			"CustomInputMap.erase_action_event: empty action_name" )
 	assert( is_instance_valid( event ),
 			"CustomInputMap.erase_action_event: invalid event" )
-	var ia:InputAction = _actions.get( action_name )
+	var ia:InputAction = actions.get( action_name )
 	if ia == null:
 		push_warning(
 				"CustomInputMap.erase_action_event: no InputAction for '%s'"
@@ -322,7 +277,7 @@ func erase_action_event( action_name:StringName, event:InputEvent ) -> void:
 func clear_action_events( action_name:StringName ) -> void:
 	assert( not String( action_name ).is_empty(),
 			"CustomInputMap.clear_action_events: empty action_name" )
-	var ia:InputAction = _actions.get( action_name )
+	var ia:InputAction = actions.get( action_name )
 	if ia == null:
 		push_warning(
 				"CustomInputMap.clear_action_events: no InputAction for '%s'"
@@ -338,14 +293,14 @@ func clear_action_events( action_name:StringName ) -> void:
 func clear_action_def( action_name:StringName ) -> void:
 	assert( not String( action_name ).is_empty(),
 			"CustomInputMap.clear_action_def: empty action_name" )
-	if not _actions.has( action_name ):
+	if not actions.has( action_name ):
 		push_warning(
 				"CustomInputMap.clear_action_def: action '%s' not found"
 				% action_name )
 		return
-	if _actions.get( action_name ) == null:
+	if actions.get( action_name ) == null:
 		return
-	_actions[action_name] = null
+	actions[action_name] = null
 	refresh_actions_inspector()
 
 
@@ -354,9 +309,9 @@ func clear_action_def( action_name:StringName ) -> void:
 ## Do [b]not[/b] call from generic mutate paths — empty Inspector-authored
 ## actions must remain legal.
 func dematerialize_if_trivial( action_name:StringName ) -> bool:
-	if not _actions.has( action_name ):
+	if not actions.has( action_name ):
 		return false
-	var ia:InputAction = _actions.get( action_name )
+	var ia:InputAction = actions.get( action_name )
 	if ia == null:
 		return false
 	if not is_trivial_action_def( ia ):
@@ -368,11 +323,11 @@ func dematerialize_if_trivial( action_name:StringName ) -> bool:
 ## Drop every action and its events so [InputEvent] / [InputAction] refcounts
 ## can fall immediately (shutdown, tests, large temporary snapshots).
 func clear() -> void:
-	for action_name:StringName in get_action_names():
-		var ia:InputAction = _actions.get( action_name )
+	for action_name:StringName in actions:
+		var ia:InputAction = actions[action_name]
 		if is_instance_valid( ia ):
 			ia.clear_events()
-	_actions.clear()
+	actions.clear()
 	refresh_actions_inspector()
 
 #endregion Mutate
@@ -391,9 +346,9 @@ func                        __Clone___Merge__________              ()->void:pass
 func duplicate_map() -> CustomInputMap:
 	var dup:CustomInputMap = CustomInputMap.new()
 	dup.resource_name = resource_name
-	for action_name:StringName in _actions:
-		var ia:InputAction = _actions[action_name]
-		dup._actions[action_name] = (
+	for action_name:StringName in actions:
+		var ia:InputAction = actions[action_name]
+		dup.actions[action_name] = (
 				ia.duplicate_action() if is_instance_valid( ia ) else null )
 	return dup
 
@@ -411,12 +366,12 @@ func merge(
 		refresh:bool = true ) -> void:
 	assert( is_instance_valid( other ), "CustomInputMap.merge: other is invalid" )
 	_sweep_cached_events()
-	for action_name:StringName in other._actions:
-		if not overwrite and _actions.has( action_name ):
+	for action_name:StringName in other.actions:
+		if not overwrite and actions.has( action_name ):
 			continue
-		var ia:InputAction = other._actions[action_name]
+		var ia:InputAction = other.actions[action_name]
 		# Preserve null placeholders; do not invent empty InputAction resources.
-		_actions[action_name] = (
+		actions[action_name] = (
 				InputAction.new( ia.deadzone, _cached_events( ia ) ) if ia != null else null )
 	if refresh:
 		refresh_actions_inspector()
@@ -490,17 +445,17 @@ static func _sweep_cached_events() -> void:
 func install( source:CustomInputMap, overwrite:bool = true ) -> void:
 	assert( is_instance_valid( source ), "CustomInputMap.install: source is invalid" )
 	var next:Dictionary[StringName, InputAction] = {}
-	for action_name:StringName in _actions:
-		next[action_name] = _actions[action_name]
-	for action_name:StringName in source._actions:
+	for action_name:StringName in actions:
+		next[action_name] = actions[action_name]
+	for action_name:StringName in source.actions:
 		if not overwrite and next.has( action_name ):
 			continue
-		var ia:InputAction = source._actions[action_name]
+		var ia:InputAction = source.actions[action_name]
 		if not is_instance_valid( ia ):
 			next[action_name] = null
 			continue
 		next[action_name] = InputAction.new( ia.deadzone, ia.events )
-	_actions = next
+	actions = next
 
 
 ## Stores one row from [param source_action].
@@ -509,42 +464,38 @@ func install( source:CustomInputMap, overwrite:bool = true ) -> void:
 ## still holds the same event objects.
 ## [br]An existing row with the same deadzone and the same event objects stays,
 ## so a later compose does not allocate it again.
+## [br][param known_absent] skips the dictionary probe. A fresh table uses it.
 ## [br]Returns true when the stored row changes. A null [param source_action] stores
 ## a null placeholder.
 func project_action(
 		action_name:StringName,
 		source_action:InputAction,
-		share:bool ) -> bool:
-	var deadzone:float = DEFAULT_DEADZONE
-	var wanted:Array[InputEvent] = []
-	if source_action != null:
-		deadzone = source_action.deadzone
-		if share:
-			wanted = source_action.events
-		else:
-			wanted = _cached_events( source_action )
+		share:bool,
+		known_absent:bool = false ) -> bool:
+	if source_action == null:
+		if not known_absent and actions.has( action_name ) and actions[action_name] == null:
+			return false
+		actions[action_name] = null
+		return true
 
-	if _actions.has( action_name ):
-		var existing:InputAction = _actions[action_name]
-		if source_action == null:
-			if existing == null:
-				return false
-		elif existing != null \
-				and is_equal_approx( existing.deadzone, deadzone ) \
+	var row_deadzone:float = source_action.deadzone
+	var wanted:Array[InputEvent] = (
+			source_action.events if share else _cached_events( source_action ) )
+	if not known_absent and actions.has( action_name ):
+		var existing:InputAction = actions[action_name]
+		if existing != null \
+				and is_equal_approx( existing.deadzone, row_deadzone ) \
 				and _same_event_objects( existing.events, wanted ):
 			return false
 
-	if source_action == null:
-		_actions[action_name] = null
-		return true
-	_actions[action_name] = InputAction.new( deadzone, wanted )
+	actions[action_name] = InputAction.new( row_deadzone, wanted, false )
 	return true
 
 
 ## Drops [param action_name] without clearing its events.
 ## A shared row's events still belong to the source map.
 func release_action( action_name:StringName ) -> void:
-	var _gone:bool = _actions.erase( action_name )
+	var _gone:bool = actions.erase( action_name )
 
 
 ## New map: this map with [param other] folded in (same shape as [method Dictionary.merged]).
@@ -581,16 +532,16 @@ static func from_engine() -> CustomInputMap:
 ## Read the engine [InputMap] and keep its event objects.
 ## The startup baseline uses this. [method from_engine] is the copying snapshot.
 static func alias_from_engine() -> CustomInputMap:
-	var actions:Dictionary[StringName, InputAction] = {}
+	var rows:Dictionary[StringName, InputAction] = {}
 	for action_name:StringName in InputMap.get_actions():
 		var deadzone:float = InputMap.action_get_deadzone( action_name )
 		var evs:Array[InputEvent] = InputMap.action_get_events( action_name )
 		if evs.is_empty() and is_equal_approx( deadzone, DEFAULT_DEADZONE ):
-			actions[action_name] = null
+			rows[action_name] = null
 			continue
-		actions[action_name] = InputAction.new( deadzone, evs )
+		rows[action_name] = InputAction.new( deadzone, evs )
 	var new_map:CustomInputMap = CustomInputMap.new()
-	new_map._actions = actions
+	new_map.actions = rows
 	return new_map
 
 
@@ -611,7 +562,7 @@ static func engine_baseline() -> CustomInputMap:
 ## already present ([method InputMap.action_has_event]). Null [InputAction]
 ## placeholders ensure the action exists with [constant DEFAULT_DEADZONE].
 func apply_to_engine( do_merge:bool = false ) -> void:
-	for action_name:StringName in _actions:
+	for action_name:StringName in actions:
 		apply_action( action_name, do_merge )
 
 
@@ -619,9 +570,9 @@ func apply_to_engine( do_merge:bool = false ) -> void:
 ## [br]A name whose deadzone and event objects already match is left in place.
 ## Missing names are skipped. [param do_merge] appends events instead of replacing the name.
 func apply_action( action_name:StringName, do_merge:bool = false ) -> void:
-	if not _actions.has( action_name ):
+	if not actions.has( action_name ):
 		return
-	var ia:InputAction = _actions[action_name]
+	var ia:InputAction = actions[action_name]
 	if do_merge:
 		_merge_action_into_engine( action_name, ia )
 		return
@@ -702,11 +653,11 @@ static func from_project_settings() -> CustomInputMap:
 func save_to_config( path:String ) -> Error:
 	assert( not path.is_empty(), "CustomInputMap.save_to_config: empty path" )
 	var cfg:ConfigFile = ConfigFile.new()
-	for action_name:StringName in _actions:
+	for action_name:StringName in actions:
 		cfg.set_value(
 				"input",
 				String( action_name ),
-				_action_to_project_dict( _actions[action_name] ) )
+				_action_to_project_dict( actions[action_name] ) )
 	var err:Error = cfg.save( path )
 	if err != OK:
 		push_error(

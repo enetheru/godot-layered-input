@@ -469,7 +469,7 @@ func inspector_map_for_action( action:InputAction ) -> CustomInputMap:
 	if is_instance_valid( _inspector_editor ):
 		maps.append_array( _inspector_editor.open_maps )
 	for map:CustomInputMap in maps:
-		if map != null and map.get_actions().has( action ):
+		if map != null and map.actions.values().has( action ):
 			return map
 	return null
 
@@ -525,10 +525,10 @@ func _refresh_editor_if_action( editor:InputMapEditor, action:InputAction ) -> v
 	if editor == null or action == null:
 		return
 	for map:CustomInputMap in editor.open_maps:
-		if map != null and map.get_actions().has( action ):
+		if map != null and map.actions.values().has( action ):
 			editor.refresh()
 			return
-	if editor.edit_map != null and editor.edit_map.get_actions().has( action ):
+	if editor.edit_map != null and editor.edit_map.actions.values().has( action ):
 		editor.refresh()
 
 

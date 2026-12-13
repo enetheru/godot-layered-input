@@ -815,7 +815,7 @@ events = Array[InputEvent]([SubResource("InputEventKey_d74nd")])
 
 [resource]
 script = ExtResource("2_rrq4e")
-_actions = Dictionary[StringName, ExtResource("1_pc2b8")]({
+actions = Dictionary[StringName, ExtResource("1_pc2b8")]({
 &"spatial_editor/freelook_backwards": SubResource("Resource_bembj"),
 &"spatial_editor/freelook_down": SubResource("Resource_a1fpq"),
 &"spatial_editor/freelook_forward": SubResource("Resource_kv70u"),

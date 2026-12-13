@@ -192,7 +192,7 @@ func _append_map_names( map:CustomInputMap, into:Dictionary[StringName, bool] ) 
 	if map == null:
 		return
 
-	for action_name:StringName in map.get_action_names():
+	for action_name:StringName in map.actions:
 		into[action_name] = true
 
 

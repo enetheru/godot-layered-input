@@ -34,11 +34,14 @@ func                        ________PROPERTIES_______              ()->void:pass
 
 ## Inspector and panel both edit this field; emit so listeners (Input Map tree)
 ## stay in sync without replacing the whole action resource.
+var _deadzone:float = DEFAULT_DEADZONE
 @export var deadzone:float = DEFAULT_DEADZONE:
+	get:
+		return _deadzone
 	set( value ):
-		if is_equal_approx( deadzone, value ):
+		if is_equal_approx( _deadzone, value ):
 			return
-		deadzone = value
+		_deadzone = value
 		emit_changed()
 
 ## Binding list for this action. Setter covers wholesale Inspector replace.
@@ -58,13 +61,18 @@ func                        ________PROPERTIES_______              ()->void:pass
 func                        ________OVERRIDES________              ()->void:pass
 
 ## Optional args simplify construction when materializing placeholders.
+## [param local_to_scene] is for an authored row. A composed row passes false so
+## construction does not notify the resource system.
 func _init(
 			new_deadzone:float = DEFAULT_DEADZONE,
-			new_events:Array[InputEvent] = [] ) -> void:
+			new_events:Array[InputEvent] = [],
+			local_to_scene:bool = true ) -> void:
 	# Owned by the parent [CustomInputMap]; duplicate with the map when a scene
 	# makes the map local (avoids accidental cross-scene sharing of one action).
-	resource_local_to_scene = true
-	deadzone = new_deadzone
+	if local_to_scene:
+		resource_local_to_scene = true
+	# Direct write. Nothing is listening yet, and the setter would emit_changed.
+	_deadzone = new_deadzone
 	# Copy into this instance's typed array (do not alias the caller / default arg).
 	events.assign( new_events )
 

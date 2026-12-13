@@ -433,7 +433,8 @@ func _on_host_action_edited( action_name:String, new_action:Dictionary ) -> void
 		if ev != null:
 			wanted.append( ev )
 	_host_mutating = true
-	var current:Array[InputEvent] = map.get_action_events( key )
+	var current_row:InputAction = map.actions.get( key )
+	var current:Array[InputEvent] = current_row.events if current_row != null else []
 	var had_events:bool = not current.is_empty()
 	# Keep the same InputAction instance so the Inspector does not collapse.
 	var ia:InputAction = map.ensure_action( key, deadzone )
@@ -484,7 +485,7 @@ func _on_host_action_reordered(
 	var map:CustomInputMap = _get_mutation_map()
 	if map == null:
 		return
-	var keys:Array[StringName] = map.get_action_names()
+	var keys:Array[StringName] = map.actions.keys()
 	var from_i:int = keys.find( StringName( action_name ) )
 	var to_i:int = keys.find( StringName( relative_to ) )
 	if from_i < 0 or to_i < 0 or from_i == to_i:
@@ -1040,7 +1041,7 @@ func _populate_map_actions(
 		empty.set_selectable( Column.ACTION, false )
 		return
 
-	var action_names:Array[StringName] = map.get_action_names()
+	var action_names:Array[StringName] = map.actions.keys()
 	if action_names.is_empty():
 		var empty:TreeItem = action_tree.create_item( parent )
 		empty.set_text( Column.ACTION, "(no actions)" )
@@ -1051,7 +1052,9 @@ func _populate_map_actions(
 
 	for action_name:StringName in action_names:
 		var events:Array = []
-		for ev:InputEvent in map.get_action_events( action_name ):
+		var shown:InputAction = map.actions.get( action_name )
+		var shown_events:Array[InputEvent] = shown.events if shown != null else []
+		for ev:InputEvent in shown_events:
 			if is_instance_valid( ev ):
 				events.append( ev )
 		if not _should_display_action( String( action_name ), events ):
@@ -1060,7 +1063,7 @@ func _populate_map_actions(
 		info.name = String( action_name )
 		info.action = {
 			&"events": events,
-			&"deadzone": map.get_action_deadzone( action_name ),
+			&"deadzone": shown.deadzone if shown != null else CustomInputMap.DEFAULT_DEADZONE,
 		}
 		info.editable = editable
 		_add_action_item(
@@ -1492,7 +1495,7 @@ func _apply_action_name_feedback( result:Dictionary ) -> void:
 func _map_has_action( map:CustomInputMap, action_name:String ) -> bool:
 	if map == null:
 		return false
-	return map.has_action( StringName( action_name ) )
+	return map.actions.has( StringName( action_name ) )
 
 
 func _target_has_action( action_name:String ) -> bool:
@@ -1595,7 +1598,7 @@ func _sync_open_map_changed_signals() -> void:
 						% error_string( err ) )
 				continue
 		_maps_listening.append( m )
-		for ia:InputAction in m.get_actions():
+		for ia:InputAction in m.actions.values():
 			if ia == null:
 				continue
 			if not ia.changed.is_connected( _on_open_map_changed ):

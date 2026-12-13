@@ -29,17 +29,17 @@ func _ready() -> void:
 
 	var jump:InputAction = map.add_action( &"smoke_jump", 0.25 )
 	failed += _check( "add_action",
-			is_instance_valid( jump ) and map.has_action( &"smoke_jump" ) )
+			is_instance_valid( jump ) and map.actions.has( &"smoke_jump" ) )
 	failed += _check( "deadzone",
-			is_equal_approx( map.get_action_deadzone( &"smoke_jump" ), 0.25 ) )
+			is_equal_approx( jump.deadzone, 0.25 ) )
 
 	var key:InputEventKey = InputEventKey.new()
 	key.keycode = KEY_SPACE
 	map.add_action_event( &"smoke_jump", key )
-	var events:Array[InputEvent] = map.get_action_events( &"smoke_jump" )
+	var events:Array[InputEvent] = jump.events
 	failed += _check( "add_action_event", events.size() == 1 )
 
-	var names:Array[StringName] = map.get_action_names()
+	var names:Array[StringName] = map.actions.keys()
 	failed += _check( "action names", names.has( &"smoke_jump" ) )
 
 	var event_count:int = 0
@@ -56,11 +56,11 @@ func _ready() -> void:
 	key2.keycode = KEY_E
 	other.add_action_event( &"smoke_use", key2 )
 	map.merge( other, true )
-	failed += _check( "merge", map.has_action( &"smoke_use" ) )
+	failed += _check( "merge", map.actions.has( &"smoke_use" ) )
 
 	var dup:CustomInputMap = map.duplicate_map()
 	failed += _check( "duplicate_map",
-			dup.has_action( &"smoke_jump" ) and dup.has_action( &"smoke_use" ) )
+			dup.actions.has( &"smoke_jump" ) and dup.actions.has( &"smoke_use" ) )
 
 	var engine_before:bool = InputMap.has_action( &"smoke_jump" )
 	map.apply_to_engine( false )
@@ -70,7 +70,7 @@ func _ready() -> void:
 
 	var from_engine:CustomInputMap = CustomInputMap.from_engine()
 	failed += _check( "from_engine",
-			is_instance_valid( from_engine ) and from_engine.has_action( &"smoke_jump" ) )
+			is_instance_valid( from_engine ) and from_engine.actions.has( &"smoke_jump" ) )
 
 	var root:String = _addon_dir()
 	var default_map:Resource = load(
