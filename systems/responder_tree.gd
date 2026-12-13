@@ -131,13 +131,6 @@ func _rebuild_walks( slots:Array[StringName] ) -> void:
 	_collect_walks( root, slots )
 
 
-# One filled callback. The insertion case of _rebuild_walks.
-func _rebuild_walk( slot:StringName ) -> void:
-	var slots:Array[StringName] = []
-	slots.append( slot )
-	_rebuild_walks( slots )
-
-
 # Turning a record on puts it back in every filled walk. The index comes from one collect.
 func _rebuild_record( record:Responder ) -> void:
 	var slots:Array[StringName] = []
@@ -158,7 +151,8 @@ func _collect_walks( record:Responder, slots:Array[StringName] ) -> void:
 		_collect_walks( kids[index], slots )
 
 	for slot:StringName in slots:
-		if _in_walk( record, slot ):
+		# An inactive record, or an empty slot, is not a member of the pass.
+		if record.active and _slot_filled( record, slot ):
 			_walk_array( slot ).append( record )
 
 
@@ -186,11 +180,6 @@ func _erase_from_walk( record:Responder, slot:StringName ) -> void:
 		return
 
 	walk.remove_at( index )
-
-
-# An inactive record, or an empty slot, is not a member of the pass.
-func _in_walk( record:Responder, slot:StringName ) -> bool:
-	return record.active and _slot_filled( record, slot )
 
 
 # Membership is the callable. An empty slot stays off the walk.

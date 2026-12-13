@@ -72,14 +72,6 @@ func _on_parent_child_order_changed() -> void:
 			parent.move_child( self, -1 )
 
 
-func _on_tree_map_changed( effective:CustomInputMap ) -> void:
-	input_map_changed.emit( effective )
-
-
-func _on_tree_rebuilt() -> void:
-	rebuild_finished.emit()
-
-
 #      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
 #     ██    ██ ██    ██ ██      ██   ██ ██   ██ ██ ██   ██ ██      ██          #
 #     ██    ██ ██    ██ █████   ██████  ██████  ██ ██   ██ █████   ███████     #
@@ -98,8 +90,10 @@ func _enter_tree() -> void:
 				CONNECT_DEFERRED )
 
 	tree = ResponderTree.new()
-	var _map_hook:int = tree.input_map_changed.connect( _on_tree_map_changed )
-	var _done_hook:int = tree.rebuild_finished.connect( _on_tree_rebuilt )
+	# The composed map is this manager's composed map.
+	var _map_hook:int = tree.input_map_changed.connect( input_map_changed.emit )
+	# A finished tree rebuild is a finished manager rebuild.
+	var _done_hook:int = tree.rebuild_finished.connect( rebuild_finished.emit )
 
 	# TODO: An opportunity for saving some cycles only activate when a responder needs it.
 	set_process_input( true )

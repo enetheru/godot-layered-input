@@ -97,7 +97,9 @@ func set_active( value:bool ) -> void:
 	var was_contributing:bool = contributes_map()
 	active = value
 	if active:
-		_notify_record()
+		# Turning a record on puts it back in every filled walk.
+		if _tree != null:
+			_tree._rebuild_record( self )
 	else:
 		_erase_filled_walks()
 
@@ -153,7 +155,10 @@ func _retarget_walk( slot:StringName, was_filled:bool, now_filled:bool ) -> void
 		return
 
 	if now_filled:
-		_tree._rebuild_walk( slot )
+		# One filled callback. The insertion case of rebuilding the walks.
+		var slots:Array[StringName] = []
+		slots.append( slot )
+		_tree._rebuild_walks( slots )
 		return
 
 	_tree._erase_from_walk( self, slot )
@@ -172,12 +177,6 @@ func _erase_filled_walks() -> void:
 		_tree._erase_from_walk( self, &"_unhandled_key_input" )
 	if _unhandled_input.is_valid():
 		_tree._erase_from_walk( self, &"_unhandled_input" )
-
-
-func _notify_record() -> void:
-	if _tree == null:
-		return
-	_tree._rebuild_record( self )
 
 
 func _deliver_patch( owner:ResponderTree, names:Dictionary[StringName, bool] ) -> void:

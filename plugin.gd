@@ -67,7 +67,8 @@ func _on_edited_object_changed() -> void:
 	if obj is CustomInputMap:
 		_edit_map( obj as CustomInputMap )
 		return
-	if obj is InputAction and _open_maps_contain_action( obj as InputAction ):
+	# An open map already holds this action.
+	if obj is InputAction and inspector_map_for_action( obj as InputAction ) != null:
 		return
 	if not _is_host_inspector():
 		_clear_edited_map()
@@ -93,7 +94,8 @@ func _on_resource_modified( map:CustomInputMap ) -> void:
 	_mark_map_needs_save( map )
 	_suppress_edited_object_signal = true
 	var id:int = _session_id
-	_clear_suppress_deferred( id )
+	# The bound id is checked when the deferred call runs.
+	_clear_suppress.call_deferred( id )
 
 
 ## SettingsHelper: [param prop_name] is the options resource member name.
@@ -517,10 +519,6 @@ func _refresh_editor_for_map( editor:InputMapEditor, map:CustomInputMap ) -> voi
 	editor.refresh()
 
 
-func _open_maps_contain_action( action:InputAction ) -> bool:
-	return inspector_map_for_action( action ) != null
-
-
 func _refresh_editor_if_action( editor:InputMapEditor, action:InputAction ) -> void:
 	if editor == null or action == null:
 		return
@@ -530,11 +528,6 @@ func _refresh_editor_if_action( editor:InputMapEditor, action:InputAction ) -> v
 			return
 	if editor.edit_map != null and editor.edit_map.actions.values().has( action ):
 		editor.refresh()
-
-
-func _clear_suppress_deferred( id:int ) -> void:
-	# Use call_deferred with bound id check inside.
-	_clear_suppress.call_deferred( id )
 
 
 func _clear_suppress( id:int ) -> void:
