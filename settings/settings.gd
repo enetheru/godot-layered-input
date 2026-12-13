@@ -8,6 +8,8 @@ extends RefCounted
 ##│|___/\___|\__|\__|_|_||_\__, /__/ |_||_\___|_| .__/\___|_|
 ##╰────────────────────────|___/────────────────|_|──────────────
 ##[/codeblock] Bridge `@export` properties on a target object into [ProjectSettings].
+## Plugin code reads [EditorSettings] and leaves the values alone. A write
+## hangs the editor on open. See [code]EditorSettings.md[/code].
 ##
 ## Walks [method Object.get_property_list], maps [code]PROPERTY_USAGE_*[/code]
 ## groups, and keeps the target in sync when ProjectSettings change.
@@ -50,16 +52,105 @@ extends RefCounted
 ## away from EneLog, and stubbed dependent methods, explicitly depend on
 ## refcounted
 ##[br]2026-07-27 - stripped logging for now, added lots of todo/fixmes
+##[br]2026-12-07 - EditorSettings lock note; validate_settings warns without a logger;
+## internal when usage lacks editor; initial value on first insert
 ##[br][br]
 ## Tooltip idea (brute force):[br]
 ## https://github.com/PiCode9560/Godot-Editor-Settings-Description/blob/main/editor_settings_description.gd
-##[br][color=goldenrod]TODO[/color]: have a URL we can point to and verify we
-## have the latest version.
+##[br]2026-12-07 - editor version check against godot-script-settings version.json
 
 # This file must maintain independent of the hosting project.
 
-const shh = preload("logging.gd").Backend
-const LogLevel = shh.LogLevel
+# Versioning and source location. The version workflow rewrites V.
+const V:String = "0.1.0"
+const S:String = "https://github.com/enetheru/godot-script-settings"
+const U:String = "https://raw.githubusercontent.com/enetheru/godot-script-settings/main/version.json"
+const VERSION_CHECK_ENABLED:bool = true
+
+static var online_version:Dictionary
+
+## [enum PropertyHint] value to its global constant name.
+## This build keeps global enums off ClassDB.
+const _HINT_NAMES:Dictionary = {
+	PROPERTY_HINT_NONE: &"PROPERTY_HINT_NONE",
+	PROPERTY_HINT_RANGE: &"PROPERTY_HINT_RANGE",
+	PROPERTY_HINT_ENUM: &"PROPERTY_HINT_ENUM",
+	PROPERTY_HINT_ENUM_SUGGESTION: &"PROPERTY_HINT_ENUM_SUGGESTION",
+	PROPERTY_HINT_EXP_EASING: &"PROPERTY_HINT_EXP_EASING",
+	PROPERTY_HINT_LINK: &"PROPERTY_HINT_LINK",
+	PROPERTY_HINT_FLAGS: &"PROPERTY_HINT_FLAGS",
+	PROPERTY_HINT_LAYERS_2D_RENDER: &"PROPERTY_HINT_LAYERS_2D_RENDER",
+	PROPERTY_HINT_LAYERS_2D_PHYSICS: &"PROPERTY_HINT_LAYERS_2D_PHYSICS",
+	PROPERTY_HINT_LAYERS_2D_NAVIGATION: &"PROPERTY_HINT_LAYERS_2D_NAVIGATION",
+	PROPERTY_HINT_LAYERS_3D_RENDER: &"PROPERTY_HINT_LAYERS_3D_RENDER",
+	PROPERTY_HINT_LAYERS_3D_PHYSICS: &"PROPERTY_HINT_LAYERS_3D_PHYSICS",
+	PROPERTY_HINT_LAYERS_3D_NAVIGATION: &"PROPERTY_HINT_LAYERS_3D_NAVIGATION",
+	PROPERTY_HINT_FILE: &"PROPERTY_HINT_FILE",
+	PROPERTY_HINT_DIR: &"PROPERTY_HINT_DIR",
+	PROPERTY_HINT_GLOBAL_FILE: &"PROPERTY_HINT_GLOBAL_FILE",
+	PROPERTY_HINT_GLOBAL_DIR: &"PROPERTY_HINT_GLOBAL_DIR",
+	PROPERTY_HINT_RESOURCE_TYPE: &"PROPERTY_HINT_RESOURCE_TYPE",
+	PROPERTY_HINT_MULTILINE_TEXT: &"PROPERTY_HINT_MULTILINE_TEXT",
+	PROPERTY_HINT_EXPRESSION: &"PROPERTY_HINT_EXPRESSION",
+	PROPERTY_HINT_PLACEHOLDER_TEXT: &"PROPERTY_HINT_PLACEHOLDER_TEXT",
+	PROPERTY_HINT_COLOR_NO_ALPHA: &"PROPERTY_HINT_COLOR_NO_ALPHA",
+	PROPERTY_HINT_OBJECT_ID: &"PROPERTY_HINT_OBJECT_ID",
+	PROPERTY_HINT_TYPE_STRING: &"PROPERTY_HINT_TYPE_STRING",
+	PROPERTY_HINT_NODE_PATH_TO_EDITED_NODE: &"PROPERTY_HINT_NODE_PATH_TO_EDITED_NODE",
+	PROPERTY_HINT_OBJECT_TOO_BIG: &"PROPERTY_HINT_OBJECT_TOO_BIG",
+	PROPERTY_HINT_NODE_PATH_VALID_TYPES: &"PROPERTY_HINT_NODE_PATH_VALID_TYPES",
+	PROPERTY_HINT_SAVE_FILE: &"PROPERTY_HINT_SAVE_FILE",
+	PROPERTY_HINT_GLOBAL_SAVE_FILE: &"PROPERTY_HINT_GLOBAL_SAVE_FILE",
+	PROPERTY_HINT_INT_IS_OBJECTID: &"PROPERTY_HINT_INT_IS_OBJECTID",
+	PROPERTY_HINT_INT_IS_POINTER: &"PROPERTY_HINT_INT_IS_POINTER",
+	PROPERTY_HINT_ARRAY_TYPE: &"PROPERTY_HINT_ARRAY_TYPE",
+	PROPERTY_HINT_LOCALE_ID: &"PROPERTY_HINT_LOCALE_ID",
+	PROPERTY_HINT_LOCALIZABLE_STRING: &"PROPERTY_HINT_LOCALIZABLE_STRING",
+	PROPERTY_HINT_NODE_TYPE: &"PROPERTY_HINT_NODE_TYPE",
+	PROPERTY_HINT_HIDE_QUATERNION_EDIT: &"PROPERTY_HINT_HIDE_QUATERNION_EDIT",
+	PROPERTY_HINT_PASSWORD: &"PROPERTY_HINT_PASSWORD",
+	PROPERTY_HINT_LAYERS_AVOIDANCE: &"PROPERTY_HINT_LAYERS_AVOIDANCE",
+	PROPERTY_HINT_DICTIONARY_TYPE: &"PROPERTY_HINT_DICTIONARY_TYPE",
+	PROPERTY_HINT_TOOL_BUTTON: &"PROPERTY_HINT_TOOL_BUTTON",
+	PROPERTY_HINT_ONESHOT: &"PROPERTY_HINT_ONESHOT",
+	PROPERTY_HINT_GROUP_ENABLE: &"PROPERTY_HINT_GROUP_ENABLE",
+	PROPERTY_HINT_INPUT_NAME: &"PROPERTY_HINT_INPUT_NAME",
+	PROPERTY_HINT_FILE_PATH: &"PROPERTY_HINT_FILE_PATH",
+}
+
+## Single-bit [enum PropertyUsageFlags] value to its global constant name.
+## Combined flags such as [constant PROPERTY_USAGE_DEFAULT] are left out.
+const _USAGE_BITS:Dictionary = {
+	PROPERTY_USAGE_STORAGE: &"PROPERTY_USAGE_STORAGE",
+	PROPERTY_USAGE_EDITOR: &"PROPERTY_USAGE_EDITOR",
+	PROPERTY_USAGE_INTERNAL: &"PROPERTY_USAGE_INTERNAL",
+	PROPERTY_USAGE_CHECKABLE: &"PROPERTY_USAGE_CHECKABLE",
+	PROPERTY_USAGE_CHECKED: &"PROPERTY_USAGE_CHECKED",
+	PROPERTY_USAGE_GROUP: &"PROPERTY_USAGE_GROUP",
+	PROPERTY_USAGE_CATEGORY: &"PROPERTY_USAGE_CATEGORY",
+	PROPERTY_USAGE_SUBGROUP: &"PROPERTY_USAGE_SUBGROUP",
+	PROPERTY_USAGE_CLASS_IS_BITFIELD: &"PROPERTY_USAGE_CLASS_IS_BITFIELD",
+	PROPERTY_USAGE_NO_INSTANCE_STATE: &"PROPERTY_USAGE_NO_INSTANCE_STATE",
+	PROPERTY_USAGE_RESTART_IF_CHANGED: &"PROPERTY_USAGE_RESTART_IF_CHANGED",
+	PROPERTY_USAGE_SCRIPT_VARIABLE: &"PROPERTY_USAGE_SCRIPT_VARIABLE",
+	PROPERTY_USAGE_STORE_IF_NULL: &"PROPERTY_USAGE_STORE_IF_NULL",
+	PROPERTY_USAGE_UPDATE_ALL_IF_MODIFIED: &"PROPERTY_USAGE_UPDATE_ALL_IF_MODIFIED",
+	PROPERTY_USAGE_SCRIPT_DEFAULT_VALUE: &"PROPERTY_USAGE_SCRIPT_DEFAULT_VALUE",
+	PROPERTY_USAGE_CLASS_IS_ENUM: &"PROPERTY_USAGE_CLASS_IS_ENUM",
+	PROPERTY_USAGE_NIL_IS_VARIANT: &"PROPERTY_USAGE_NIL_IS_VARIANT",
+	PROPERTY_USAGE_ARRAY: &"PROPERTY_USAGE_ARRAY",
+	PROPERTY_USAGE_ALWAYS_DUPLICATE: &"PROPERTY_USAGE_ALWAYS_DUPLICATE",
+	PROPERTY_USAGE_NEVER_DUPLICATE: &"PROPERTY_USAGE_NEVER_DUPLICATE",
+	PROPERTY_USAGE_HIGH_END_GFX: &"PROPERTY_USAGE_HIGH_END_GFX",
+	PROPERTY_USAGE_NODE_PATH_FROM_SCENE_ROOT: &"PROPERTY_USAGE_NODE_PATH_FROM_SCENE_ROOT",
+	PROPERTY_USAGE_RESOURCE_NOT_PERSISTENT: &"PROPERTY_USAGE_RESOURCE_NOT_PERSISTENT",
+	PROPERTY_USAGE_KEYING_INCREMENTS: &"PROPERTY_USAGE_KEYING_INCREMENTS",
+	PROPERTY_USAGE_DEFERRED_SET_RESOURCE: &"PROPERTY_USAGE_DEFERRED_SET_RESOURCE",
+	PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT: &"PROPERTY_USAGE_EDITOR_INSTANTIATE_OBJECT",
+	PROPERTY_USAGE_EDITOR_BASIC_SETTING: &"PROPERTY_USAGE_EDITOR_BASIC_SETTING",
+	PROPERTY_USAGE_READ_ONLY: &"PROPERTY_USAGE_READ_ONLY",
+	PROPERTY_USAGE_SECRET: &"PROPERTY_USAGE_SECRET",
+}
 
 
 # ██████  ██████   ██████  ██████  ███████ ██████  ████████ ██ ███████ ███████ #
@@ -121,6 +212,13 @@ func _on_target_changed() -> void:
 #      ██████    ████   ███████ ██   ██ ██   ██ ██ ██████  ███████ ███████     #
 func                        ________OVERRIDES________              ()->void:pass
 
+static func _static_init() -> void:
+	if VERSION_CHECK_ENABLED and online_version.is_empty():
+		version_check()
+
+
+## initialise the settings manager using the [param target] as the source of
+## properties, and an optional [param prefix] in the form of a path.
 func _init( target:Object, prefix:String = "plugin/un-named" ) -> void:
 	_prefix = prefix
 	_target = target
@@ -146,6 +244,26 @@ func _init( target:Object, prefix:String = "plugin/un-named" ) -> void:
 #         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
 func                        _________METHODS_________              ()->void:pass
 
+## Global constant name for [param hint].
+func _hint_name( hint:int ) -> String:
+	# Unknown hints stay as the integer.
+	var key:Variant = _HINT_NAMES.get( hint )
+	if key == null:
+		return str( hint )
+	return str( key )
+
+
+## Single-bit usage names set in [param usage].
+func _usage_names( usage:int ) -> PackedStringArray:
+	# The map holds only powers of two, so a combined flag is never named whole.
+	var names := PackedStringArray()
+	for bit:int in _USAGE_BITS:
+		if usage & bit:
+			if not names.push_back( str( _USAGE_BITS[bit] ) ):
+				break
+	return names
+
+
 ## Register target properties as ProjectSettings under [member _prefix].
 func add_target_properties() -> void:
 	var category:String
@@ -155,23 +273,23 @@ func add_target_properties() -> void:
 	var subgroup_prefix:String
 	var is_inside_script:bool = false
 
-	# Inspector grouping: unused group/subgroup prefixes reset that level.
+	# From observations of how the existing grouping works in the inspector.
+	# If a group or subgroup prefix exists, and is not used in a property name
+	# then the flow is broken, and the grouping and grouping prefix tags are reset.
 	for property:Dictionary in _target.get_property_list():
 		var property_name:String = property.name
 		var property_type:int    = property.type
 		var property_hint:int    = property.hint
 		var hint_string:String = property.hint_string
-		#STUB shh.plog(LogLevel.TRACE, "property.hint: ",
-		#STUB 	shh.HintEnum.find_key(property_hint))
 		var usage:int = property.usage
-		#STUB var usage_bits:PackedByteArray = shh.bitmask_array(usage, 30)
-		#STUB var usage_flags:PackedStringArray = shh.get_usage_flags(usage_bits)
 		var property_value:Variant = _target.get( property_name )
 
 		if property.usage & PROPERTY_USAGE_CATEGORY:
+			# When the category that matches the script name shows up, then we
+			# are looking at our exported variables.
 			if property_name == _target_file:
 				is_inside_script = true
-				category = ""
+				category = "" # We dont want to keep the main category
 				continue
 			if not is_inside_script:
 				continue
@@ -197,18 +315,20 @@ func add_target_properties() -> void:
 			subgroup_prefix = hint_string
 			continue
 
+		# Skip any setting that doesnt have the store flag.
 		if not (usage & PROPERTY_USAGE_STORAGE):
 			continue
 
-		var group_level:int = 0
-		var trimmed:bool = false
+		var group_level:int = 0 # top level
+		var _trimmed:bool = false
 		var setting_name:String
 
 		# Match SubGroups
+		# failure to match a prefix reset's the prefix for that level.
 		if subgroup and subgroup_prefix:
 			if property_name.begins_with( subgroup_prefix ):
 				setting_name = property_name.trim_prefix( subgroup_prefix )
-				trimmed = true
+				_trimmed = true
 				group_level = 2
 			else:
 				subgroup_prefix = ""
@@ -220,7 +340,7 @@ func add_target_properties() -> void:
 			if group_prefix:
 				if property_name.begins_with( group_prefix ):
 					setting_name = property_name.trim_prefix( group_prefix )
-					trimmed = true
+					_trimmed = true
 					group_level = 1
 				else:
 					group_prefix = ""
@@ -243,7 +363,7 @@ func add_target_properties() -> void:
 		var setting_path:String = "/".join( parts )
 		var setting_full:String = setting_path.path_join( setting_name )
 
-		# Match Button property
+		# Handle TOOL_BUTTON hint
 		if property_value \
 		and property_type == TYPE_CALLABLE \
 		and property_hint & PROPERTY_HINT_TOOL_BUTTON:
@@ -252,9 +372,15 @@ func add_target_properties() -> void:
 			add_callable_as_button( setting_full, button_func, hint_string )
 			continue
 
-		# Map full path → original property name (needed when prefixes trim).
+		# NOTE: if the name has been trimmed due to grouping prefixes, then we cant
+		# derive the name from the settings path without additional info.
+		# so we keep the original in a map
+		# NOTE: because there is no help in determining what has changed, we'll
+		# chuck all the settings in here and refer to it later.
+		#if trimmed:
 		setting_prop_map[setting_full] = property_name
 
+		# Construct setting info.
 		var setting_info:Dictionary = {
 			&"name": setting_full,
 			&"type": property_type,
@@ -263,14 +389,21 @@ func add_target_properties() -> void:
 		}
 
 		if ProjectSettings.has_setting( setting_full ):
+			# apply the saved value
 			var setting_value:Variant = ProjectSettings.get_setting( setting_full )
-			ProjectSettings.add_property_info( setting_info)
-			if setting_value == property_value:
-				continue
-			_target.set( property_name, setting_value )
-		else:
-			ProjectSettings.set_setting( setting_full, property_value )
 			ProjectSettings.add_property_info( setting_info )
+			if setting_value != property_value:
+				_target.set( property_name, setting_value )
+		else:
+			# add the settings. Initial value is what Reset restores.
+			ProjectSettings.set_setting( setting_full, property_value )
+			ProjectSettings.set_initial_value( setting_full, property_value )
+			ProjectSettings.add_property_info( setting_info )
+
+		# add_property_info does not take usage. Internal keeps a stored
+		# setting out of the Project Settings list.
+		if not ( usage & PROPERTY_USAGE_EDITOR ):
+			ProjectSettings.set_as_internal( setting_full, true )
 
 
 ## Pull ProjectSettings values into the target; emit [signal settings_changed].
@@ -313,6 +446,19 @@ func push_target() -> void:
 ## Inspect the target settings source
 func inspect_target() -> void:
 	EditorInterface.inspect_object( _target )
+
+
+func validate_settings() -> void:
+	for setting_name:String in setting_prop_map.keys():
+		var prop_val:Variant = ProjectSettings.get(setting_name)
+		var prop_name:StringName = setting_prop_map[setting_name]
+		var res_val:Variant = _target.get(prop_name)
+		if typeof(prop_val) == typeof(res_val) \
+		and prop_val == res_val:
+			continue
+		push_warning(
+				"Settings.validate_settings: %s: %s != %s"
+				% [ prop_name, str(prop_val), str(res_val) ] )
 
 
 #       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
@@ -359,12 +505,14 @@ static func get_all_plugins_info( only_loaded:bool = false ) -> Array[Dictionary
 		"editor_plugins/enabled" )
 	var plugins_info:Array[Dictionary] = []
 
+	# Open the addons directory
 	var addons_path:String = "res://addons"
 	var dir:DirAccess = DirAccess.open( addons_path )
 	if not is_instance_valid( dir ):
 		push_error("Settings.get_all_plugins_info: cannot open project addons dir")
 		return plugins_info
 
+	# Get list of subdirectories (plugin folders)
 	var err:Error = dir.list_dir_begin()
 	if err != OK:
 		push_warning(
@@ -386,7 +534,7 @@ static func get_all_plugins_info( only_loaded:bool = false ) -> Array[Dictionary
 				var config:ConfigFile = ConfigFile.new()
 				err = config.load( cfg_path )
 				if err != OK:
-					push_warning("SettingsHelper.get_all_plugins_info: load %s failed (%s)" % [cfg_path, error_string(err)])
+					push_warning("Failed to load " + cfg_path + " (error: " + error_string(err) + ")")
 					folder_name = dir.get_next()
 					continue
 
@@ -424,10 +572,45 @@ static func add_callable_as_button(
 ## Clear ProjectSettings under [param prefix] (skips TYPE_CALLABLE).
 static func erase_prefix( prefix:String ) -> void:
 	for property:Dictionary in ProjectSettings.get_property_list():
+		# ignore properties outside of our prefix.
 		var setting_name:String = property.get( &"name" )
 		if not setting_name.begins_with( prefix ):
 			continue
-		# Callables: cannot clear usage flags; erasing can error — skip.
+		# CALLABLES aren't serialisable, but we are unable to change the usage flags.
+		# if we try to erase it here we get following error
+		# ERROR: property(settings-helper_rebuild) invalid for target(FlatBuffers)
 		if property.type == TYPE_CALLABLE:
 			continue
+		# the dictionary provided here, while mutable, is a copy.
+		# there appears to be no way to change the property usage flags.
+		# this set's up a situation where once set, a callable cannot be unset.
 		ProjectSettings.set_setting( setting_name, null )
+
+
+## Fetch [code]version.json[/code] and print a link when this copy is behind [constant V].
+static func version_check() -> void:
+	if not Engine.is_editor_hint():
+		return
+	var http := HTTPRequest.new()
+	var tree:SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or not is_instance_valid( tree.root ):
+		return
+	tree.root.add_child( http )
+	if http.request( U ) != OK:
+		print_rich( "Settings version check: HTTPRequest error" )
+		http.queue_free()
+		return
+	var result:Array = await http.request_completed
+	http.queue_free()
+	if result[1] != 200:
+		print( "Settings version check: HTTP response:", result[1] )
+		return
+	var body:PackedByteArray = result[3]
+	var parsed:Variant = JSON.parse_string( body.get_string_from_utf8() )
+	if not parsed is Dictionary:
+		return
+	online_version = parsed
+	if online_version.get( "version", "" ) != V:
+		print_rich(
+				"[color=yellow][url=%s]Settings update available: %s → %s[/url][/color]"
+				% [ S, V, online_version.version ] )
