@@ -141,7 +141,7 @@ func                        _________METHODS_________              ()->void:pass
 ## Append [param record] under the link root.
 func add_responder( record:Responder ) -> void:
 	assert(is_instance_valid(tree), "missing ResponderTree")
-	tree.add_responder( record )
+	tree.root.add_responder( record )
 
 
 ## Detach [param record] from the link tree.

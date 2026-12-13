@@ -51,6 +51,14 @@ var _unhandled_key_input:Callable:
 var _unhandled_input:Callable:
 	set = set_unhandled_input
 
+# Slot name to the callable the pass reads. Each setter writes the same value it stores.
+var _callbacks:Dictionary[StringName, Callable] = {
+	&"_input": Callable(),
+	&"_shortcut_input": Callable(),
+	&"_unhandled_key_input": Callable(),
+	&"_unhandled_input": Callable(),
+}
+
 ## Responder this one is linked under. The root keeps this empty.
 var parent:Responder
 
@@ -83,8 +91,8 @@ func set_input_map( value:CustomInputMap ) -> void:
 	if contributes_map():
 		_append_map_names( input_map, names )
 
-	if was_contributing or contributes_map():
-		_deliver_patch( _tree, names )
+	if (was_contributing or contributes_map()) and _tree != null:
+		_tree.request_patch( names )
 
 
 ## Writes the process flag when [param value] differs from the current flag.
@@ -96,17 +104,15 @@ func set_active( value:bool ) -> void:
 
 	var was_contributing:bool = contributes_map()
 	active = value
-	if active:
-		# Turning a record on puts it back in every filled walk.
-		if _tree != null:
-			_tree._rebuild_record( self )
-	else:
+	if active and _tree != null:
+		_tree.rebuild_record( self )
+	elif _tree != null:
 		_erase_filled_walks()
 
-	if was_contributing or contributes_map():
+	if (was_contributing or contributes_map()) and _tree != null:
 		var names:Dictionary[StringName, bool] = {}
 		_append_map_names( input_map, names )
-		_deliver_patch( _tree, names )
+		_tree.request_patch( names )
 
 
 ## Writes [param value]. Gaining the input callable rebuilds that walk. Losing it erases this record.
@@ -116,7 +122,10 @@ func set_input_callback( value:Callable ) -> void:
 
 	var was_filled:bool = _input.is_valid()
 	_input = value
-	_retarget_walk( &"_input", was_filled, _input.is_valid() )
+	_callbacks[&"_input"] = value
+	var now_filled:bool = _input.is_valid()
+	if was_filled != now_filled and _tree != null:
+		_retarget_walk( &"_input", now_filled )
 
 
 ## Writes [param value]. Gaining the shortcut callable rebuilds that walk. Losing it erases this record.
@@ -126,7 +135,10 @@ func set_shortcut_input( value:Callable ) -> void:
 
 	var was_filled:bool = _shortcut_input.is_valid()
 	_shortcut_input = value
-	_retarget_walk( &"_shortcut_input", was_filled, _shortcut_input.is_valid() )
+	_callbacks[&"_shortcut_input"] = value
+	var now_filled:bool = _shortcut_input.is_valid()
+	if was_filled != now_filled and _tree != null:
+		_retarget_walk( &"_shortcut_input", now_filled )
 
 
 ## Writes [param value]. Gaining the key callable rebuilds that walk. Losing it erases this record.
@@ -136,7 +148,10 @@ func set_unhandled_key_input( value:Callable ) -> void:
 
 	var was_filled:bool = _unhandled_key_input.is_valid()
 	_unhandled_key_input = value
-	_retarget_walk( &"_unhandled_key_input", was_filled, _unhandled_key_input.is_valid() )
+	_callbacks[&"_unhandled_key_input"] = value
+	var now_filled:bool = _unhandled_key_input.is_valid()
+	if was_filled != now_filled and _tree != null:
+		_retarget_walk( &"_unhandled_key_input", now_filled )
 
 
 ## Writes [param value]. Gaining the unhandled callable rebuilds that walk. Losing it erases this record.
@@ -146,14 +161,15 @@ func set_unhandled_input( value:Callable ) -> void:
 
 	var was_filled:bool = _unhandled_input.is_valid()
 	_unhandled_input = value
-	_retarget_walk( &"_unhandled_input", was_filled, _unhandled_input.is_valid() )
+	_callbacks[&"_unhandled_input"] = value
+	var now_filled:bool = _unhandled_input.is_valid()
+	if was_filled != now_filled and _tree != null:
+		_retarget_walk( &"_unhandled_input", now_filled )
 
 
 # A filled slot is an insertion. An emptied slot is one record leaving that walk.
-func _retarget_walk( slot:StringName, was_filled:bool, now_filled:bool ) -> void:
-	if was_filled == now_filled or _tree == null:
-		return
-
+# Callers skip this when the filled state is unchanged or the record is unlinked.
+func _retarget_walk( slot:StringName, now_filled:bool ) -> void:
 	if now_filled:
 		# One filled callback. The insertion case of rebuilding the walks.
 		var slots:Array[StringName] = []
@@ -166,9 +182,6 @@ func _retarget_walk( slot:StringName, was_filled:bool, now_filled:bool ) -> void
 
 # The record stays linked. Each filled slot loses this one member.
 func _erase_filled_walks() -> void:
-	if _tree == null:
-		return
-
 	if _input.is_valid():
 		_tree._erase_from_walk( self, &"_input" )
 	if _shortcut_input.is_valid():
@@ -179,18 +192,9 @@ func _erase_filled_walks() -> void:
 		_tree._erase_from_walk( self, &"_unhandled_input" )
 
 
-func _deliver_patch( owner:ResponderTree, names:Dictionary[StringName, bool] ) -> void:
-	if owner == null or names.is_empty():
-		return
-
-	owner.request_patch( names )
-
-
 # Names inside one map are already unique. The dictionary dedups a name shared by two maps.
+# Callers pass a map from a contributing record.
 func _append_map_names( map:CustomInputMap, into:Dictionary[StringName, bool] ) -> void:
-	if map == null:
-		return
-
 	for action_name:StringName in map.actions:
 		into[action_name] = true
 
@@ -237,7 +241,7 @@ func add_responder( record:Responder ) -> void:
 	if not slots.is_empty():
 		_tree._rebuild_walks( slots )
 
-	_deliver_patch( _tree, names )
+	_tree.request_patch( names )
 
 
 ## Detaches [param record] when this responder is its parent. The caller keeps the record.
@@ -260,7 +264,7 @@ func remove_responder( record:Responder ) -> void:
 	if not slots.is_empty():
 		owner._drop_unlinked( slots )
 
-	_deliver_patch( owner, names )
+	owner.request_patch( names )
 
 
 ## Detaches and returns the last child. Returns null when [member children] is empty.

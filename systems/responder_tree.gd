@@ -38,7 +38,7 @@ const CALLBACK_SLOTS:Array[StringName] = [
 func                        ________PROPERTIES_______              ()->void:pass
 
 ## Root responder. The tree holds it, and its parent stays empty.
-var root:Responder
+var root:Responder = Responder.new()
 
 ## Front-to-back responders for [code]_input[/code].
 var input_walk:Array[Responder] = []
@@ -51,6 +51,14 @@ var unhandled_key_input_walk:Array[Responder] = []
 
 ## Front-to-back responders for [code]_unhandled_input[/code].
 var unhandled_input_walk:Array[Responder] = []
+
+# Slot name selects the list the pass will copy. The array object stays the one the passes hold.
+var _walks:Dictionary[StringName, Array] = {
+	&"_input": input_walk,
+	&"_shortcut_input": shortcut_input_walk,
+	&"_unhandled_key_input": unhandled_key_input_walk,
+	&"_unhandled_input": unhandled_input_walk,
+}
 
 ## Table composed from contributing maps, front first.
 var effective_map:CustomInputMap
@@ -85,16 +93,9 @@ func                        _________METHODS_________              ()->void:pass
 func _init( map:CustomInputMap = null ) -> void:
 	# Before request_rebuild. A later read would see the merged table.
 	var _baseline:CustomInputMap = CustomInputMap.engine_baseline()
-	root = Responder.new()
 	root._tree = self
 	root.input_map = DefaultInputMap if map == null else map
 	request_rebuild()
-
-
-## Appends [param record] as the root's last child.
-func add_responder( record:Responder ) -> void:
-	assert( record != root, "ResponderTree.add_responder: record is the root" )
-	root.add_responder( record )
 
 
 ## Detaches [param record] from its parent.
@@ -123,19 +124,16 @@ func                        __Walks__________________              ()->void:pass
 # Each stored array is cleared and filled in place.
 func _rebuild_walks( slots:Array[StringName] ) -> void:
 	for slot:StringName in slots:
-		_walk_array( slot ).clear()
-
-	if not is_instance_valid( root ):
-		return
+		_walks[slot].clear()
 
 	_collect_walks( root, slots )
 
 
-# Turning a record on puts it back in every filled walk. The index comes from one collect.
-func _rebuild_record( record:Responder ) -> void:
+## Turning a record on puts it back in every filled walk. The index comes from one collect.
+func rebuild_record( record:Responder ) -> void:
 	var slots:Array[StringName] = []
 	for slot:StringName in CALLBACK_SLOTS:
-		if _slot_filled( record, slot ):
+		if record._callbacks[slot].is_valid():
 			slots.append( slot )
 
 	if slots.is_empty():
@@ -144,7 +142,7 @@ func _rebuild_record( record:Responder ) -> void:
 	_rebuild_walks( slots )
 
 
-# _rebuild_walks calls this only when root is valid, after the destination walks are clear.
+# _rebuild_walks calls this after the destination walks are clear.
 func _collect_walks( record:Responder, slots:Array[StringName] ) -> void:
 	var kids:Array[Responder] = record.children
 	for index:int in range( kids.size() - 1, -1, -1 ):
@@ -152,15 +150,15 @@ func _collect_walks( record:Responder, slots:Array[StringName] ) -> void:
 
 	for slot:StringName in slots:
 		# An inactive record, or an empty slot, is not a member of the pass.
-		if record.active and _slot_filled( record, slot ):
-			_walk_array( slot ).append( record )
+		if record.active and record._callbacks[slot].is_valid():
+			_walks[slot].append( record )
 
 
 # remove_responder has already cleared _tree on the detached branch.
 # Survivors stay in the stored order. The array object stays the one the passes hold.
 func _drop_unlinked( slots:Array[StringName] ) -> void:
 	for slot:StringName in slots:
-		var walk:Array[Responder] = _walk_array( slot )
+		var walk:Array[Responder] = _walks[slot]
 		var write:int = 0
 		for index:int in walk.size():
 			var record:Responder = walk[index]
@@ -174,43 +172,12 @@ func _drop_unlinked( slots:Array[StringName] ) -> void:
 
 # set_active(false) and a cleared slot drop one record. Other members stay.
 func _erase_from_walk( record:Responder, slot:StringName ) -> void:
-	var walk:Array[Responder] = _walk_array( slot )
+	var walk:Array[Responder] = _walks[slot]
 	var index:int = walk.find( record )
 	if index < 0:
 		return
 
 	walk.remove_at( index )
-
-
-# Membership is the callable. An empty slot stays off the walk.
-func _slot_filled( record:Responder, slot:StringName ) -> bool:
-	return _callback( record, slot ).is_valid()
-
-
-# The walk speaks in slot names. The callable lives on the record under that name.
-func _callback( record:Responder, slot:StringName ) -> Callable:
-	match slot:
-		&"_input":
-			return record._input
-		&"_shortcut_input":
-			return record._shortcut_input
-		&"_unhandled_key_input":
-			return record._unhandled_key_input
-		_:
-			return record._unhandled_input
-
-
-# The same slot name selects the list the pass will copy.
-func _walk_array( slot:StringName ) -> Array[Responder]:
-	match slot:
-		&"_input":
-			return input_walk
-		&"_shortcut_input":
-			return shortcut_input_walk
-		&"_unhandled_key_input":
-			return unhandled_key_input_walk
-		_:
-			return unhandled_input_walk
 
 #endregion Walks
 
@@ -320,7 +287,8 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 	_collect_maps( root, layers )
 	layers.reverse()
 	for layer:CustomInputMap in layers:
-		var share:bool = _shares_row( layer )
+		# Stock and the startup engine map are the rows a later compose must not copy.
+		var share:bool = layer == DefaultInputMap or layer == CustomInputMap.engine_baseline()
 		for action_name:StringName in layer.actions:
 			if claimed.has( action_name ):
 				continue
@@ -377,7 +345,8 @@ func _compose_names(
 			continue
 
 		if winner != null:
-			share = _shares_row( winner )
+			# Stock and the startup engine map are the rows a later compose must not copy.
+			share = winner == DefaultInputMap or winner == CustomInputMap.engine_baseline()
 
 		var source_row:InputAction = source.actions[action_name]
 		if effective_map.project_action( action_name, source_row, share ):
@@ -396,11 +365,6 @@ func _front_map( record:Responder, action_name:StringName ) -> CustomInputMap:
 		return record.input_map
 
 	return null
-
-
-# Stock and the startup engine map are the rows a later compose must not copy.
-func _shares_row( layer:CustomInputMap ) -> bool:
-	return layer == DefaultInputMap or layer == CustomInputMap.engine_baseline()
 
 
 # An unchanged name is already on the engine. A name that left the table has to leave the engine with it.
@@ -472,7 +436,7 @@ func _dispatch( walk:Array[Responder], slot:StringName, viewport:Viewport, event
 	records.assign( walk )
 	var calls:Array[Callable] = []
 	for record:Responder in records:
-		var captured:Callable = _callback( record, slot )
+		var captured:Callable = record._callbacks[slot]
 		calls.append( captured )
 
 	for cb:Callable in calls:
