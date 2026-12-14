@@ -137,16 +137,6 @@ func _ready() -> void:
 	_connect_sig( focus_entered, _on_focus_entered )
 
 
-## Code-driven focus for binding capture. [method Control.grab_focus] is not
-## virtual, so callers that need “listen immediately” use this entry point:
-## clears residual-click ignore and then [method grab_focus].
-func manual_grab_focus() -> void:
-	# Opening the config dialog via a tree button leaves a mouse-up in the queue.
-	# Accept the next non-key residual (mouse) once, then take real binds.
-	_ignore_next_event = false
-	grab_focus()
-
-
 ## Capture allowed pressed events into the bind; swallow residual open-clicks.
 func _gui_input( event:InputEvent ) -> void:
 	if event is InputEventMouseMotion:
@@ -234,12 +224,15 @@ func get_allowed_input_types() -> int:
 	return allowed_input_types
 
 
-#        ███████ ████████  █████  ████████ ██  ██████                          #
-#        ██         ██    ██   ██    ██    ██ ██                               #
-#        ███████    ██    ███████    ██    ██ ██                               #
-#             ██    ██    ██   ██    ██    ██ ██                               #
-#        ███████    ██    ██   ██    ██    ██  ██████                          #
-func                        _________STATIC__________              ()->void:pass
+## Code-driven focus for binding capture. [method Control.grab_focus] is not
+## virtual, so callers that need “listen immediately” use this entry point:
+## clears residual-click ignore and then [method grab_focus].
+func manual_grab_focus() -> void:
+	# Opening the config dialog via a tree button leaves a mouse-up in the queue.
+	# Accept the next non-key residual (mouse) once, then take real binds.
+	_ignore_next_event = false
+	grab_focus()
+
 
 ## Human-readable description of [param event].
 static func get_event_text(

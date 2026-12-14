@@ -22,9 +22,6 @@ extends PanelContainer
 ## Default pixel size for [TreeItem] buttons (layout uses texture size as-is).
 const TREE_BUTTON_SIZE:Vector2i = Vector2i( 16, 16 )
 
-## Preload avoids class_name placeholder failures while the plugin reloads.
-const _EventListenerScript = preload("event_listener_line_edit.gd" )
-
 ## Tree item button ids for add / edit / remove actions and events.
 enum ItemButton {
 	ADD_EVENT,
@@ -863,12 +860,14 @@ func show_message( message:String ) -> void:
 	_message.popup_centered()
 
 
-#                  ██       ██████   ██████  ██   ██ ███████                   #
-#                  ██      ██    ██ ██    ██ ██  ██  ██                        #
-#                  ██      ██    ██ ██    ██ █████   ███████                   #
-#                  ██      ██    ██ ██    ██ ██  ██       ██                   #
-#                  ███████  ██████   ██████  ██   ██ ███████                   #
-func                        __________LOOKS__________              ()->void:pass
+#region Looks
+#MARK: Looks
+func                        __Looks__________________              ()->void:pass
+# │ _             _
+# │| |   ___  ___| |__ ___
+# │| |__/ _ \/ _ \ / /(_-<
+# │|____\___/\___/_\_\/__/
+# ╰────────────────────────
 
 
 func _ensure_button_icons() -> void:
@@ -904,12 +903,16 @@ func _apply_action_row_chrome( item:TreeItem ) -> void:
 	item.set_custom_stylebox( Column.DEADZONE, _sb_subsection_right )
 
 
-#               ███████ ██ ██   ████████ ███████ ██████  ███████               #
-#               ██      ██ ██      ██    ██      ██   ██ ██                    #
-#               █████   ██ ██      ██    █████   ██████  ███████               #
-#               ██      ██ ██      ██    ██      ██   ██      ██               #
-#               ██      ██ ███████ ██    ███████ ██   ██ ███████               #
-func                        _________FILTERS_________              ()->void:pass
+#endregion Looks
+
+#region Filters
+#MARK: Filters
+func                        __Filters________________              ()->void:pass
+# │ ___ _ _ _
+# │| __(_) | |_ ___ _ _ ___
+# │| _|| | |  _/ -_) '_(_-<
+# │|_| |_|_|\__\___|_| /__/
+# ╰─────────────────────────
 
 func _has_filters() -> bool:
 	return (
@@ -940,19 +943,21 @@ func _should_display_action( action_name:String, events:Array ) -> bool:
 func _format_input_event_text( event:InputEvent, include_device:bool = true ) -> String:
 	if event == null:
 		return ""
-	# Static on preloaded script (avoids class_name resolve during plugin reload).
-	if _EventListenerScript != null:
-		return str( _EventListenerScript.get_event_text( event, include_device ) )
-	return event.as_text()
+	# Preloaded script: class_name can be a placeholder while the plugin reloads.
+	return EventListenerLineEdit.get_event_text( event, include_device )
 
 
 
-#                       ████████ ██████  ███████ ███████                       #
-#                          ██    ██   ██ ██      ██                            #
-#                          ██    ██████  █████   █████                         #
-#                          ██    ██   ██ ██      ██                            #
-#                          ██    ██   ██ ███████ ███████                       #
-func                        __________TREE___________              ()->void:pass
+#endregion Filters
+
+#region Tree
+#MARK: Tree
+func                        __Tree___________________              ()->void:pass
+# │ _____
+# │|_   _| _ ___ ___
+# │  | || '_/ -_) -_)
+# │  |_||_| \___\___|
+# ╰───────────────────
 
 func _make_section_item( parent:TreeItem, title:String, key:StringName ) -> TreeItem:
 	var item:TreeItem = action_tree.create_item(parent)
@@ -1244,12 +1249,16 @@ func _add_action_event(
 
 
 
-# ██████  ██████   █████   ██████     ██    ██████  ██████   ██████  ██████    #
-# ██   ██ ██   ██ ██   ██ ██          ██    ██   ██ ██   ██ ██    ██ ██   ██   #
-# ██   ██ ██████  ███████ ██   ███ ████████ ██   ██ ██████  ██    ██ ██████    #
-# ██   ██ ██   ██ ██   ██ ██    ██ ██  ██   ██   ██ ██   ██ ██    ██ ██        #
-# ██████  ██   ██ ██   ██  ██████  ██████   ██████  ██   ██  ██████  ██        #
-func                        ________DRAG_DROP________              ()->void:pass
+#endregion Tree
+
+#region Drag Drop
+#MARK: Drag Drop
+func                        __Drag_Drop______________              ()->void:pass
+# │ ___                  ___
+# │|   \ _ _ __ _ __ _  |   \ _ _ ___ _ __
+# │| |) | '_/ _` / _` | | |) | '_/ _ \ '_ \
+# │|___/|_| \__,_\__, | |___/|_| \___/ .__/
+# ╰──────────────|___/───────────────|_|────
 
 func _get_drag_data_fw( at_position:Vector2 ) -> Variant:
 	var selected:TreeItem = action_tree.get_item_at_position( at_position )
@@ -1336,12 +1345,16 @@ func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 		action_edited.emit(selected.get_parent().get_meta(&"__name"), new_action)
 
 
-#    ██ ███    ██ ██████  ██    ██ ████████     ███    ███  █████  ██████      #
-#    ██ ████   ██ ██   ██ ██    ██    ██        ████  ████ ██   ██ ██   ██     #
-#    ██ ██ ██  ██ ██████  ██    ██    ██        ██ ████ ██ ███████ ██████      #
-#    ██ ██  ██ ██ ██      ██    ██    ██        ██  ██  ██ ██   ██ ██          #
-#    ██ ██   ████ ██       ██████     ██        ██      ██ ██   ██ ██          #
-func                        ________INPUT_MAP________              ()->void:pass
+#endregion Drag Drop
+
+#region Input Map
+#MARK: Input Map
+func                        __Input_Map______________              ()->void:pass
+# │ ___                _     __  __
+# │|_ _|_ _  _ __ _  _| |_  |  \/  |__ _ _ __
+# │ | || ' \| '_ \ || |  _| | |\/| / _` | '_ \
+# │|___|_||_| .__/\_,_|\__| |_|  |_\__,_| .__/
+# ╰─────────|_|─────────────────────────|_|────
 
 func _get_open_maps() -> Array[CustomInputMap]:
 	var out:Array[CustomInputMap] = []
@@ -1521,12 +1534,16 @@ func _submit_new_action( action_name:String ) -> void:
 	_on_add_edit_text_changed( add_action_le.text )
 
 
-#   ██ ███    ██ ██████  ██    ██ ████████     ███    ███  ██████  ██████      #
-#   ██ ████   ██ ██   ██ ██    ██    ██        ████  ████ ██       ██   ██     #
-#   ██ ██ ██  ██ ██████  ██    ██    ██        ██ ████ ██ ██   ███ ██████      #
-#   ██ ██  ██ ██ ██      ██    ██    ██        ██  ██  ██ ██    ██ ██   ██     #
-#   ██ ██   ████ ██       ██████     ██        ██      ██  ██████  ██   ██     #
-func                        ________INPUT_MGR________              ()->void:pass
+#endregion Input Map
+
+#region Input Mgr
+#MARK: Input Mgr
+func                        __Input_Mgr______________              ()->void:pass
+# │ ___                _     __  __
+# │|_ _|_ _  _ __ _  _| |_  |  \/  |__ _ _ _
+# │ | || ' \| '_ \ || |  _| | |\/| / _` | '_|
+# │|___|_||_| .__/\_,_|\__| |_|  |_\__, |_|
+# ╰─────────|_|────────────────────|___/──────
 
 func _get_responder_root() -> Object:
 	if Engine.is_editor_hint() or not is_instance_valid(input_manager):
@@ -1542,7 +1559,7 @@ func _get_responder_root() -> Object:
 ## [signal Resource.changed] does not rebuild the tree twice.
 ## Map structure mutators already call [method CustomInputMap.refresh_actions_inspector];
 ## value paths rely on nested [InputAction] emits. We only re-emit map-level
-## [method CustomInputMap.notify_actions_values_changed] for dirty/listeners.
+## [method CustomInputMap.emit_changed] for dirty/listeners.
 func _host_refresh(
 			map:CustomInputMap = null,
 			_structure_changed:bool = false ) -> void:
@@ -1564,7 +1581,7 @@ func _host_refresh(
 	# Structure mutators already refreshed the Inspector dict; avoid a second
 	# shallow reassign here (extra collapse). Value edits need map-level emit
 	# for dirty tracking when only nested InputAction changed.
-	map.notify_actions_values_changed()
+	map.emit_changed()
 	resource_modified.emit( map )
 	refresh()
 	# Re-bind nested InputAction listeners after add/remove/materialize.
@@ -1610,6 +1627,8 @@ func _sync_open_map_changed_signals() -> void:
 					continue
 			_actions_listening.append( ia )
 
+
+#endregion Input Mgr
 
 #       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
 #       ██ ████   ██    ██    ██      ██   ██ ████   ██ ██   ██ ██             #

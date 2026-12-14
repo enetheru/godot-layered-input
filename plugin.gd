@@ -14,10 +14,7 @@ extends EditorPlugin
 
 
 const EditorScene = preload( "ui/input_map_editor.tscn" )
-const SettingsScript = preload( "settings/input_map_editor_settings.gd" )
-const SettingsHelperScript = preload( "settings/settings.gd" )
-## Preload so attach still resolves if class_name is mid-reload.
-const HostSessionScript = preload( "host_session.gd" )
+const Settings = preload( "settings/settings.gd" )
 
 const MAIN_SCREEN_NAME:String = "Input Map"
 ## ProjectSettings prefix (must match existing keys: input_map_editor/*).
@@ -46,7 +43,7 @@ var _panel_min_height:float = 280.0
 
 ## Options resource + SettingsHelper (not raw ProjectSettings in features).
 var opts:InputMapEditorSettings
-var settings_hlp:Object
+var settings_hlp:Settings
 
 var _suppress_edited_object_signal:bool = false
 var _dirty_maps:Array[CustomInputMap] = []
@@ -156,8 +153,8 @@ func _exit_tree() -> void:
 			inspector.property_edited.disconnect( _on_inspector_property_edited )
 
 	if settings_hlp != null \
-	and settings_hlp.is_connected( &"settings_changed", _on_settings_changed ):
-		settings_hlp.disconnect( &"settings_changed", _on_settings_changed )
+	and settings_hlp.settings_changed.is_connected( _on_settings_changed ):
+		settings_hlp.settings_changed.disconnect( _on_settings_changed )
 	settings_hlp = null
 	opts = null
 
@@ -170,8 +167,10 @@ func _exit_tree() -> void:
 func _has_main_screen() -> bool:
 	if _session != null:
 		return _session.is_main_screen()
+
 	if opts != null:
-		return opts.host_mode == SettingsScript.HostMode.MAIN_SCREEN
+		return opts.host_mode == InputMapEditorSettings.HostMode.MAIN_SCREEN
+
 	return false
 
 
@@ -224,6 +223,74 @@ func _save_external_data() -> void:
 	_dirty_maps.clear()
 
 
+#         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
+#         ████  ████ ██         ██    ██   ██ ██    ██ ██   ██ ██              #
+#         ██ ████ ██ █████      ██    ███████ ██    ██ ██   ██ ███████         #
+#         ██  ██  ██ ██         ██    ██   ██ ██    ██ ██   ██      ██         #
+#         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
+func                        _________METHODS_________              ()->void:pass
+
+#region Inspector plugin API
+#MARK: Inspector plugin API
+func                        __Inspector_plugin_API___              ()->void:pass
+# │ ___                      _                  _           _          _   ___ ___
+# │|_ _|_ _  ____ __  ___ __| |_ ___ _ _   _ __| |_  _ __ _(_)_ _     /_\ | _ \_ _|
+# │ | || ' \(_-< '_ \/ -_) _|  _/ _ \ '_| | '_ \ | || / _` | | ' \   / _ \|  _/| |
+# │|___|_||_/__/ .__/\___\__|\__\___/_|   | .__/_|\_,_\__, |_|_||_| /_/ \_\_| |___|
+# ╰────────────|_|────────────────────────|_|─────────|___/─────────────────────────
+
+## True when inspector host is applied and [param object] is a [CustomInputMap].
+func inspector_can_handle( object:Object ) -> bool:
+	if not _is_host_inspector():
+		return false
+	return object is CustomInputMap
+
+
+## Cached [code]panel_min_height[/code] setting for inspector embeds.
+func get_settings_panel_min_height() -> float:
+	return _panel_min_height
+
+
+## Register an inspector-hosted [InputMapEditor] for dirty tracking and defaults.
+func bind_inspector_editor( editor:InputMapEditor ) -> void:
+	if editor == null or _shutting_down:
+		return
+	if _inspector_editor == editor:
+		return
+	_unbind_inspector_editor_any()
+	_inspector_editor = editor
+	_apply_panel_defaults( editor )
+	if not editor.resource_modified.is_connected( _on_resource_modified ):
+		_connect_sig( editor.resource_modified, _on_resource_modified )
+
+
+## Drop [param editor] if it is the bound inspector instance.
+func unbind_inspector_editor( editor:InputMapEditor ) -> void:
+	if editor == null:
+		return
+	if _inspector_editor != editor:
+		return
+	if is_instance_valid( editor ) \
+	and editor.resource_modified.is_connected( _on_resource_modified ):
+		editor.resource_modified.disconnect( _on_resource_modified )
+	_inspector_editor = null
+
+## First open map (panel or inspector) that contains [param action], or null.
+func inspector_map_for_action( action:InputAction ) -> CustomInputMap:
+	var maps:Array[CustomInputMap] = []
+	var panel:InputMapEditor = _session_panel()
+	if is_instance_valid( panel ):
+		maps.append_array( panel.open_maps )
+	if is_instance_valid( _inspector_editor ):
+		maps.append_array( _inspector_editor.open_maps )
+	for map:CustomInputMap in maps:
+		if map != null and map.actions.values().has( action ):
+			return map
+	return null
+
+#endregion Inspector plugin API
+
+
 #       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
 #       ██ ████   ██    ██    ██      ██   ██ ████   ██ ██   ██ ██             #
 #       ██ ██ ██  ██    ██    █████   ██████  ██ ██  ██ ███████ ██             #
@@ -233,6 +300,12 @@ func                        ________INTERNAL_________              ()->void:pass
 
 #region Host session
 #MARK: Host session
+func                        __Host_session___________              ()->void:pass
+# │ _  _        _                   _
+# │| || |___ __| |_   ___ ___ _____(_)___ _ _
+# │| __ / _ (_-<  _| (_-</ -_|_-<_-< / _ \ ' \
+# │|_||_\___/__/\__| /__/\___/__/__/_\___/_||_|
+# ╰─────────────────────────────────────────────
 
 func _session_kind() -> int:
 	if _session == null:
@@ -262,9 +335,9 @@ func _is_host_inspector() -> bool:
 
 func _attach_session( desired_kind:int ) -> void:
 	var panel:InputMapEditor = null
-	if desired_kind != SettingsScript.HostMode.INSPECTOR:
+	if desired_kind != InputMapEditorSettings.HostMode.INSPECTOR:
 		panel = _create_panel()
-	_session = HostSessionScript.attach( self, desired_kind, panel )
+	_session = HostSession.attach( self, desired_kind, panel )
 	if panel != null:
 		_apply_panel_defaults( panel )
 
@@ -295,8 +368,8 @@ func _rehost() -> void:
 	if _session != null and applied == desired:
 		return
 	var touches_main:bool = (
-			desired == SettingsScript.HostMode.MAIN_SCREEN
-			or applied == SettingsScript.HostMode.MAIN_SCREEN
+			desired == InputMapEditorSettings.HostMode.MAIN_SCREEN
+			or applied == InputMapEditorSettings.HostMode.MAIN_SCREEN
 	)
 	if touches_main:
 		_save_project_settings( "rehost main-screen notice" )
@@ -350,9 +423,9 @@ func _apply_panel_defaults( editor:InputMapEditor ) -> void:
 
 func _host_mode_label( kind:int ) -> String:
 	match kind:
-		SettingsScript.HostMode.MAIN_SCREEN:
+		InputMapEditorSettings.HostMode.MAIN_SCREEN:
 			return "Main screen"
-		SettingsScript.HostMode.INSPECTOR:
+		InputMapEditorSettings.HostMode.INSPECTOR:
 			return "Inspector"
 		_:
 			return "Dock"
@@ -370,12 +443,19 @@ func _toast( message:String ) -> void:
 
 #region Settings sync
 #MARK: Settings sync
+func                        __Settings_sync__________              ()->void:pass
+# │ ___      _   _   _
+# │/ __| ___| |_| |_(_)_ _  __ _ ___  ____  _ _ _  __
+# │\__ \/ -_)  _|  _| | ' \/ _` (_-< (_-< || | ' \/ _|
+# │|___/\___|\__|\__|_|_||_\__, /__/ /__/\_, |_||_\__|
+# │                        |___/         |__/
+# ╰────────────────────────────────────────────────────
 
 func _setup_settings_helper() -> void:
-	opts = SettingsScript.new()
-	settings_hlp = SettingsHelperScript.new( opts, SETTINGS_PREFIX )
-	@warning_ignore( "return_value_discarded" )
-	settings_hlp.connect( &"settings_changed", _on_settings_changed )
+	opts = InputMapEditorSettings.new()
+	settings_hlp = Settings.new( opts, SETTINGS_PREFIX )
+	if not settings_hlp.settings_changed.is_connected( _on_settings_changed ):
+		_connect_sig( settings_hlp.settings_changed, _on_settings_changed )
 
 
 func _enable_settings_live( id:int ) -> void:
@@ -415,46 +495,6 @@ func _apply_settings_change( id:int, prop_name:StringName ) -> void:
 #endregion Settings sync
 
 
-#region Inspector plugin API
-#MARK: Inspector plugin API
-
-## True when inspector host is applied and [param object] is a [CustomInputMap].
-func inspector_can_handle( object:Object ) -> bool:
-	if not _is_host_inspector():
-		return false
-	return object is CustomInputMap
-
-
-## Cached [code]panel_min_height[/code] setting for inspector embeds.
-func get_settings_panel_min_height() -> float:
-	return _panel_min_height
-
-
-## Register an inspector-hosted [InputMapEditor] for dirty tracking and defaults.
-func bind_inspector_editor( editor:InputMapEditor ) -> void:
-	if editor == null or _shutting_down:
-		return
-	if _inspector_editor == editor:
-		return
-	_unbind_inspector_editor_any()
-	_inspector_editor = editor
-	_apply_panel_defaults( editor )
-	if not editor.resource_modified.is_connected( _on_resource_modified ):
-		_connect_sig( editor.resource_modified, _on_resource_modified )
-
-
-## Drop [param editor] if it is the bound inspector instance.
-func unbind_inspector_editor( editor:InputMapEditor ) -> void:
-	if editor == null:
-		return
-	if _inspector_editor != editor:
-		return
-	if is_instance_valid( editor ) \
-	and editor.resource_modified.is_connected( _on_resource_modified ):
-		editor.resource_modified.disconnect( _on_resource_modified )
-	_inspector_editor = null
-
-
 func _unbind_inspector_editor_any() -> void:
 	if is_instance_valid( _inspector_editor ):
 		if _inspector_editor.resource_modified.is_connected( _on_resource_modified ):
@@ -462,20 +502,6 @@ func _unbind_inspector_editor_any() -> void:
 	_inspector_editor = null
 
 
-## First open map (panel or inspector) that contains [param action], or null.
-func inspector_map_for_action( action:InputAction ) -> CustomInputMap:
-	var maps:Array[CustomInputMap] = []
-	var panel:InputMapEditor = _session_panel()
-	if is_instance_valid( panel ):
-		maps.append_array( panel.open_maps )
-	if is_instance_valid( _inspector_editor ):
-		maps.append_array( _inspector_editor.open_maps )
-	for map:CustomInputMap in maps:
-		if map != null and map.actions.values().has( action ):
-			return map
-	return null
-
-#endregion Inspector plugin API
 
 
 func _active_editor() -> InputMapEditor:

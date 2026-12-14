@@ -178,7 +178,12 @@ var _pushing:bool = false
 # TODO: per-setting callables when a setting changes.
 #var setting_func_map:Dictionary = {}
 
-# == SIGNALS ==
+#            ███████ ██  ██████  ███    ██  █████  ██      ███████             #
+#            ██      ██ ██       ████   ██ ██   ██ ██      ██                  #
+#            ███████ ██ ██   ███ ██ ██  ██ ███████ ██      ███████             #
+#                 ██ ██ ██    ██ ██  ██ ██ ██   ██ ██           ██             #
+#            ███████ ██  ██████  ██   ████ ██   ██ ███████ ███████             #
+func                        _________SIGNALS_________              ()->void:pass
 
 ## Emitted when a mapped ProjectSettings key changes ([param setting_name], [param value]).
 signal settings_changed( setting_name:StringName, value:Variant )
@@ -461,39 +466,6 @@ func validate_settings() -> void:
 				% [ prop_name, str(prop_val), str(res_val) ] )
 
 
-#       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
-#       ██ ████   ██    ██    ██      ██   ██ ████   ██ ██   ██ ██             #
-#       ██ ██ ██  ██    ██    █████   ██████  ██ ██  ██ ███████ ██             #
-#       ██ ██  ██ ██    ██    ██      ██   ██ ██  ██ ██ ██   ██ ██             #
-#       ██ ██   ████    ██    ███████ ██   ██ ██   ████ ██   ██ ███████        #
-func                        ________INTERNAL_________              ()->void:pass
-
-# signal helper method so i dont have to ignore outputs.
-func _connect_signal(
-			sig: Signal, cb: Callable, flags: int = 0,
-			ctx: String = "" ) -> void:
-	# FIXME, its a little more nuanced than this, check the CONNECT flags.
-	# we should be connecting when refcounted?
-	if sig.is_connected( cb ):
-		return
-	var err: int = sig.connect( cb, flags )
-	if err != OK:
-		push_error("Settings: connect failed (%s): code %d" % [ctx, err])
-
-
-# signal helper method so i dont ahave to repeat so much boilerplate.
-func _disconnect_signal( sig: Signal, cb: Callable ) -> void:
-	if sig.is_connected( cb ):
-		sig.disconnect( cb )
-
-
-#                 ███████ ████████  █████  ████████ ██  ██████                 #
-#                 ██         ██    ██   ██    ██    ██ ██                      #
-#                 ███████    ██    ███████    ██    ██ ██                      #
-#                      ██    ██    ██   ██    ██    ██ ██                      #
-#                 ███████    ██    ██   ██    ██    ██  ██████                 #
-func                        __________STATIC_________              ()->void:pass
-
 ## Scan project [code]addons[/code] for [code]plugin.cfg[/code] entries.[br]
 ## Each dict: [code]path[/code], [code]config[/code], [code]enabled[/code].[br]
 ##[br][color=yellow_green]NOTE[/color]: Uses engine project-root path form
@@ -614,3 +586,29 @@ static func version_check() -> void:
 		print_rich(
 				"[color=yellow][url=%s]Settings update available: %s → %s[/url][/color]"
 				% [ S, V, online_version.version ] )
+
+
+#       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
+#       ██ ████   ██    ██    ██      ██   ██ ████   ██ ██   ██ ██             #
+#       ██ ██ ██  ██    ██    █████   ██████  ██ ██  ██ ███████ ██             #
+#       ██ ██  ██ ██    ██    ██      ██   ██ ██  ██ ██ ██   ██ ██             #
+#       ██ ██   ████    ██    ███████ ██   ██ ██   ████ ██   ██ ███████        #
+func                        ________INTERNAL_________              ()->void:pass
+
+# signal helper method so i dont have to ignore outputs.
+func _connect_signal(
+			sig: Signal, cb: Callable, flags: int = 0,
+			ctx: String = "" ) -> void:
+	# FIXME, its a little more nuanced than this, check the CONNECT flags.
+	# we should be connecting when refcounted?
+	if sig.is_connected( cb ):
+		return
+	var err: int = sig.connect( cb, flags )
+	if err != OK:
+		push_error("Settings: connect failed (%s): code %d" % [ctx, err])
+
+
+# signal helper method so i dont ahave to repeat so much boilerplate.
+func _disconnect_signal( sig: Signal, cb: Callable ) -> void:
+	if sig.is_connected( cb ):
+		sig.disconnect( cb )

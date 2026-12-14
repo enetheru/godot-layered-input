@@ -7,35 +7,45 @@ extends EditorInspectorPlugin
 ## dock. We match the inspector's current height (minus chrome) as min size.
 ## [method cleanup] disconnects editor signals before the host session detaches.
 
-
+const LIMPlugin = preload("plugin.gd")
 const EditorScene = preload( "ui/input_map_editor.tscn" )
 
-var _plugin:EditorPlugin
+# ██████  ██████   ██████  ██████  ███████ ██████  ████████ ██ ███████ ███████ #
+# ██   ██ ██   ██ ██    ██ ██   ██ ██      ██   ██    ██    ██ ██      ██      #
+# ██████  ██████  ██    ██ ██████  █████   ██████     ██    ██ █████   ███████ #
+# ██      ██   ██ ██    ██ ██      ██      ██   ██    ██    ██ ██           ██ #
+# ██      ██   ██  ██████  ██      ███████ ██   ██    ██    ██ ███████ ███████ #
+func                        ________PROPERTIES_______              ()->void:pass
+
+var _plugin:LIMPlugin
 var _wrap:MarginContainer
 var _editor:InputMapEditor
 var _insp_resized_cb:Callable = Callable()
 
 
-## Bind the owning [EditorPlugin] (host session) for can-handle and height APIs.
-func setup( plugin:EditorPlugin ) -> void:
-	_plugin = plugin
+#             ███████ ██    ██ ███████ ███    ██ ████████ ███████              #
+#             ██      ██    ██ ██      ████   ██    ██    ██                   #
+#             █████   ██    ██ █████   ██ ██  ██    ██    ███████              #
+#             ██       ██  ██  ██      ██  ██ ██    ██         ██              #
+#             ███████   ████   ███████ ██   ████    ██    ███████              #
+func                        __________EVENTS_________              ()->void:pass
+
+func _on_inspector_resized() -> void:
+	_fit_inspector_height()
 
 
-## Called from host detach before [method EditorPlugin.remove_inspector_plugin].
-func cleanup() -> void:
-	_disconnect_inspector_resized()
-	_unbind_editor()
-	_wrap = null
-	_editor = null
-	_plugin = null
-
+#      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
+#     ██    ██ ██    ██ ██      ██   ██ ██   ██ ██ ██   ██ ██      ██          #
+#     ██    ██ ██    ██ █████   ██████  ██████  ██ ██   ██ █████   ███████     #
+#     ██    ██  ██  ██  ██      ██   ██ ██   ██ ██ ██   ██ ██           ██     #
+#      ██████    ████   ███████ ██   ██ ██   ██ ██ ██████  ███████ ███████     #
+func                        ________OVERRIDES________              ()->void:pass
 
 ## Delegate to the host plugin ([method EditorPlugin] inspector_can_handle).
 func _can_handle( object:Object ) -> bool:
-	if _plugin == null or not _plugin.has_method( &"inspector_can_handle" ):
+	if _plugin == null:
 		return false
-	var handled:bool = _plugin.call( &"inspector_can_handle", object )
-	return handled
+	return _plugin.inspector_can_handle( object )
 
 
 ## Embed a resource-mode [InputMapEditor] for the inspected [CustomInputMap].
@@ -62,8 +72,7 @@ func _parse_begin( object:Object ) -> void:
 	_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_editor.configure_for_resource( object as CustomInputMap )
 
-	if _plugin.has_method( &"bind_inspector_editor" ):
-		_plugin.call( &"bind_inspector_editor", _editor )
+	_plugin.bind_inspector_editor( _editor )
 
 	_wrap.add_child( _editor )
 	_fit_inspector_height()
@@ -91,17 +100,40 @@ func _parse_property(
 	return true
 
 
-func _on_inspector_resized() -> void:
-	_fit_inspector_height()
+#         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
+#         ████  ████ ██         ██    ██   ██ ██    ██ ██   ██ ██              #
+#         ██ ████ ██ █████      ██    ███████ ██    ██ ██   ██ ███████         #
+#         ██  ██  ██ ██         ██    ██   ██ ██    ██ ██   ██      ██         #
+#         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
+func                        _________METHODS_________              ()->void:pass
 
+## Bind the owning [EditorPlugin] (host session) for can-handle and height APIs.
+func setup( plugin:EditorPlugin ) -> void:
+	_plugin = plugin
+
+
+## Called from host detach before [method EditorPlugin.remove_inspector_plugin].
+func cleanup() -> void:
+	_disconnect_inspector_resized()
+	_unbind_editor()
+	_wrap = null
+	_editor = null
+	_plugin = null
+
+
+#       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
+#       ██ ████   ██    ██    ██      ██   ██ ████   ██ ██   ██ ██             #
+#       ██ ██ ██  ██    ██    █████   ██████  ██ ██  ██ ███████ ██             #
+#       ██ ██  ██ ██    ██    ██      ██   ██ ██  ██ ██ ██   ██ ██             #
+#       ██ ██   ████    ██    ███████ ██   ██ ██   ████ ██   ██ ███████        #
+func                        ________INTERNAL_________              ()->void:pass
 
 func _fit_inspector_height() -> void:
 	if not is_instance_valid( _wrap ) or not is_instance_valid( _editor ):
 		return
 	var min_h:float = 280.0
-	if _plugin != null and _plugin.has_method( &"get_settings_panel_min_height" ):
-		var h:float = _plugin.call( &"get_settings_panel_min_height" )
-		min_h = h
+	if _plugin != null:
+		min_h = _plugin.get_settings_panel_min_height()
 
 	var insp:EditorInspector = EditorInterface.get_inspector()
 	var target:float = min_h
@@ -115,9 +147,8 @@ func _fit_inspector_height() -> void:
 
 func _unbind_editor() -> void:
 	if _plugin != null \
-	and is_instance_valid( _editor ) \
-	and _plugin.has_method( &"unbind_inspector_editor" ):
-		_plugin.call( &"unbind_inspector_editor", _editor )
+	and is_instance_valid( _editor ):
+		_plugin.unbind_inspector_editor( _editor )
 	_editor = null
 	_wrap = null
 

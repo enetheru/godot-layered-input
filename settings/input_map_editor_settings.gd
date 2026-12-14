@@ -1,7 +1,14 @@
 @tool
 class_name InputMapEditorSettings
 extends Resource
-## Options for the Input Map editor plugin (SettingsHelper target).
+
+##[codeblock lang=text]
+##│ ___                _   __  __           ___    _ _ _           ___      _   _   _
+##│|_ _|_ _  _ __ _  _| |_|  \/  |__ _ _ __| __|__| (_) |_ ___ _ _/ __| ___| |_| |_(_)_ _  __ _ ___
+##│ | || ' \| '_ \ || |  _| |\/| / _` | '_ \ _|/ _` | |  _/ _ \ '_\__ \/ -_)  _|  _| | ' \/ _` (_-<
+##│|___|_||_| .__/\_,_|\__|_|  |_\__,_| .__/___\__,_|_|\__\___/_| |___/\___|\__|\__|_|_||_\__, /__/
+##╰─────────|_|───────────────────────|_|─────────────────────────────────────────────────|___/──────
+##[/codeblock]Options for the Input Map editor plugin (SettingsHelper target).
 ##
 ## ProjectSettings keys use prefix [code]input_map_editor[/code] (property names
 ## as path segments). Owned by the plugin; features read this resource, not raw

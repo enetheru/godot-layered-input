@@ -6,11 +6,12 @@ extends Node
 ## Point Godot at this scene via its path under the project (or uid).
 
 
-## Addon root (parent of [code]test/[/code]).
-func _addon_dir() -> String:
-	var scr:Script = get_script()
-	return scr.resource_path.get_base_dir().get_base_dir()
-
+#      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
+#     ██    ██ ██    ██ ██      ██   ██ ██   ██ ██ ██   ██ ██      ██          #
+#     ██    ██ ██    ██ █████   ██████  ██████  ██ ██   ██ █████   ███████     #
+#     ██    ██  ██  ██  ██      ██   ██ ██   ██ ██ ██   ██ ██           ██     #
+#      ██████    ████   ███████ ██   ██ ██   ██ ██ ██████  ███████ ███████     #
+func                        ________OVERRIDES________              ()->void:pass
 
 func _ready() -> void:
 	var failed:int = 0
@@ -154,6 +155,19 @@ func _ready() -> void:
 	else:
 		push_error( "SMOKE FAIL: %d check(s) failed" % failed )
 		get_tree().quit( 1 )
+
+
+#       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
+#       ██ ████   ██    ██    ██      ██   ██ ████   ██ ██   ██ ██             #
+#       ██ ██ ██  ██    ██    █████   ██████  ██ ██  ██ ███████ ██             #
+#       ██ ██  ██ ██    ██    ██      ██   ██ ██  ██ ██ ██   ██ ██             #
+#       ██ ██   ████    ██    ███████ ██   ██ ██   ████ ██   ██ ███████        #
+func                        ________INTERNAL_________              ()->void:pass
+
+## Addon root (parent of [code]test/[/code]).
+func _addon_dir() -> String:
+	var scr:Script = get_script()
+	return scr.resource_path.get_base_dir().get_base_dir()
 
 
 func _check( label:String, ok:bool ) -> int:

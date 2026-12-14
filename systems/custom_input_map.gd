@@ -35,6 +35,8 @@ func                        ________PROPERTIES_______              ()->void:pass
 ## Engine map captured at startup, before the first rebuild writes [InputMap].
 static var _engine_baseline:CustomInputMap
 
+## Instance id of a source action to its duplicated events and the objects they came from.
+static var _dup_events:Dictionary = {}
 
 ## Maps action names to [InputAction] definitions (or [code]null[/code]).
 ## [br]This is the map. Compose reads it directly.
@@ -68,15 +70,6 @@ func _property_can_revert( _property:StringName ) -> bool:
 #         ██  ██  ██ ██         ██    ██   ██ ██    ██ ██   ██      ██         #
 #         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
 func                        _________METHODS_________              ()->void:pass
-
-#region Query
-#MARK: Query
-func                        __Query__________________              ()->void:pass
-# │  ___
-# │ / _ \ _  _ ___ _ _ _  _
-# │| (_) | || / -_) '_| || |
-# │ \__\_\\_,_\___|_|  \_, |
-# ╰────────────────────|__/───
 
 #region Mutate
 #MARK: Mutate
@@ -113,12 +106,6 @@ func refresh_actions_inspector() -> void:
 	notify_property_list_changed()
 
 
-## [method Resource.emit_changed] only (value edits on nested actions; no
-## dictionary rebuild — keeps expanded Inspector rows open).
-func notify_actions_values_changed() -> void:
-	emit_changed()
-
-
 ## Ensure the action [param action_name] key exists. New names are stored as
 ## [code]null[/code] placeholders (no empty [InputAction] resource).
 func ensure_action_name( action_name:StringName ) -> void:
@@ -126,6 +113,7 @@ func ensure_action_name( action_name:StringName ) -> void:
 			"CustomInputMap.ensure_action_name: empty action_name" )
 	if actions.has( action_name ):
 		return
+
 	actions[action_name] = null
 	refresh_actions_inspector()
 
@@ -140,6 +128,7 @@ func ensure_action(
 	var ia:InputAction = actions.get( action_name )
 	if ia != null:
 		return ia
+
 	ia = InputAction.new( deadzone )
 	actions[action_name] = ia
 	refresh_actions_inspector()
@@ -168,16 +157,19 @@ func add_action(
 			var dup:InputEvent = ie.duplicate()
 			ia.add_event( dup )
 		return ia
+
 	# New name, no events, default deadzone → null placeholder (panel-style).
 	# Inspector may still author an empty InputAction resource separately.
 	if events.is_empty() and is_equal_approx( deadzone, DEFAULT_DEADZONE ):
 		actions[action_name] = null
 		refresh_actions_inspector()
 		return null
+
 	# Key may exist with null value — materialize instead of no-op.
 	ia = ensure_action( action_name, deadzone )
 	if not is_equal_approx( ia.deadzone, deadzone ):
 		ia.deadzone = deadzone
+
 	for ie:InputEvent in events:
 		var dup:InputEvent = ie.duplicate()
 		ia.add_event( dup )
@@ -204,15 +196,18 @@ func rename_action( old_name:StringName, new_name:StringName ) -> void:
 			"CustomInputMap.rename_action: empty new_name" )
 	if old_name == new_name:
 		return
+
 	if not actions.has( old_name ):
 		push_warning(
 				"CustomInputMap.rename_action: action '%s' not found" % old_name )
 		return
+
 	if actions.has( new_name ):
 		push_warning(
 				"CustomInputMap.rename_action: target '%s' already exists"
 				% new_name )
 		return
+
 	var ia:InputAction = actions[old_name]
 	@warning_ignore( "return_value_discarded" )
 	actions.erase( old_name )
@@ -231,10 +226,12 @@ func reorder_actions( ordered_names:Array[StringName] ) -> void:
 			continue
 		next[k] = actions[k]
 		seen[k] = true
+
 	for k:StringName in actions:
 		if seen.has( k ):
 			continue
 		next[k] = actions[k]
+
 	actions = next
 	notify_property_list_changed()
 
@@ -283,6 +280,7 @@ func clear_action_events( action_name:StringName ) -> void:
 				"CustomInputMap.clear_action_events: no InputAction for '%s'"
 				% action_name )
 		return
+
 	ia.clear_events()
 
 
@@ -298,8 +296,10 @@ func clear_action_def( action_name:StringName ) -> void:
 				"CustomInputMap.clear_action_def: action '%s' not found"
 				% action_name )
 		return
+
 	if actions.get( action_name ) == null:
 		return
+
 	actions[action_name] = null
 	refresh_actions_inspector()
 
@@ -311,11 +311,14 @@ func clear_action_def( action_name:StringName ) -> void:
 func dematerialize_if_trivial( action_name:StringName ) -> bool:
 	if not actions.has( action_name ):
 		return false
+
 	var ia:InputAction = actions.get( action_name )
 	if ia == null:
 		return false
+
 	if not is_trivial_action_def( ia ):
 		return false
+
 	clear_action_def( action_name )
 	return true
 
@@ -375,10 +378,6 @@ func merge(
 				InputAction.new( ia.deadzone, _cached_events( ia ) ) if ia != null else null )
 	if refresh:
 		refresh_actions_inspector()
-
-
-## Instance id of a source action to its duplicated events and the objects they came from.
-static var _dup_events:Dictionary = {}
 
 
 ## Duplicated events for [param ia]. The copy stays while [param ia] still holds
@@ -490,12 +489,6 @@ func project_action(
 
 	actions[action_name] = InputAction.new( row_deadzone, wanted, false )
 	return true
-
-
-## Drops [param action_name] without clearing its events.
-## A shared row's events still belong to the source map.
-func release_action( action_name:StringName ) -> void:
-	var _gone:bool = actions.erase( action_name )
 
 
 ## New map: this map with [param other] folded in (same shape as [method Dictionary.merged]).

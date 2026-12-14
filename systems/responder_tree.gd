@@ -63,12 +63,6 @@ var _walks:Dictionary[StringName, Array] = {
 ## Table composed from contributing maps, front first.
 var effective_map:CustomInputMap
 
-## Emitted with the settled table while a rebuild is still marked running.
-signal input_map_changed( effective:CustomInputMap )
-
-## Emitted when a queued rebuild has settled and no follow-up is waiting.
-signal rebuild_finished
-
 # A second request in the same idle waits on this, so the engine sees one table.
 var _want_rebuild:bool = false
 
@@ -82,12 +76,26 @@ var _full:bool = false
 var _patch_names:Dictionary[StringName, bool] = {}
 
 
-#         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
-#         ████  ████ ██         ██    ██   ██ ██    ██ ██   ██ ██              #
-#         ██ ████ ██ █████      ██    ███████ ██    ██ ██   ██ ███████         #
-#         ██  ██  ██ ██         ██    ██   ██ ██    ██ ██   ██      ██         #
-#         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
-func                        _________METHODS_________              ()->void:pass
+#            ███████ ██  ██████  ███    ██  █████  ██      ███████             #
+#            ██      ██ ██       ████   ██ ██   ██ ██      ██                  #
+#            ███████ ██ ██   ███ ██ ██  ██ ███████ ██      ███████             #
+#                 ██ ██ ██    ██ ██  ██ ██ ██   ██ ██           ██             #
+#            ███████ ██  ██████  ██   ████ ██   ██ ███████ ███████             #
+func                        _________SIGNALS_________              ()->void:pass
+
+## Emitted with the settled table while a rebuild is still marked running.
+signal input_map_changed( effective:CustomInputMap )
+
+## Emitted when a queued rebuild has settled and no follow-up is waiting.
+signal rebuild_finished
+
+
+#      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
+#     ██    ██ ██    ██ ██      ██   ██ ██   ██ ██ ██   ██ ██      ██          #
+#     ██    ██ ██    ██ █████   ██████  ██████  ██ ██   ██ █████   ███████     #
+#     ██    ██  ██  ██  ██      ██   ██ ██   ██ ██ ██   ██ ██           ██     #
+#      ██████    ████   ███████ ██   ██ ██   ██ ██ ██████  ███████ ███████     #
+func                        ________OVERRIDES________              ()->void:pass
 
 ## Creates the active root. [param map] replaces the stock map when set.
 func _init( map:CustomInputMap = null ) -> void:
@@ -97,6 +105,13 @@ func _init( map:CustomInputMap = null ) -> void:
 	root.input_map = DefaultInputMap if map == null else map
 	request_rebuild()
 
+
+#         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
+#         ████  ████ ██         ██    ██   ██ ██    ██ ██   ██ ██              #
+#         ██ ████ ██ █████      ██    ███████ ██    ██ ██   ██ ███████         #
+#         ██  ██  ██ ██         ██    ██   ██ ██    ██ ██   ██      ██         #
+#         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
+func                        _________METHODS_________              ()->void:pass
 
 ## Detaches [param record] from its parent.
 ## When [param record] has no tree, the call warns and returns.
@@ -184,6 +199,12 @@ func _erase_from_walk( record:Responder, slot:StringName ) -> void:
 
 #region Map
 #MARK: Map
+func                        __Map____________________              ()->void:pass
+# │ __  __
+# │|  \/  |__ _ _ __
+# │| |\/| / _` | '_ \
+# │|_|  |_\__,_| .__/
+# ╰────────────|_|────
 
 ## Queues one deferred rebuild of the whole table. Further requests wait for that rebuild to finish.
 func request_rebuild() -> void:
@@ -318,7 +339,8 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 		if claimed.has( action_name ):
 			continue
 
-		effective_map.release_action( action_name )
+		@warning_ignore("return_value_discarded")
+		effective_map.actions.erase( action_name )
 		dirty[action_name] = true
 
 
@@ -338,7 +360,8 @@ func _compose_names(
 
 		if source == null:
 			if effective_map.actions.has( action_name ):
-				effective_map.release_action( action_name )
+				@warning_ignore("return_value_discarded")
+				effective_map.actions.erase( action_name )
 				dirty[action_name] = true
 			elif InputMap.has_action( action_name ):
 				dirty[action_name] = true

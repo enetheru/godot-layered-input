@@ -42,12 +42,12 @@ static var _cache:Dictionary = {}
 static var _sized_cache:Dictionary = {}
 
 
-#        ███████ ████████  █████  ████████ ██  ██████                          #
-#        ██         ██    ██   ██    ██    ██ ██                               #
-#        ███████    ██    ███████    ██    ██ ██                               #
-#             ██    ██    ██   ██    ██    ██ ██                               #
-#        ███████    ██    ██   ██    ██    ██  ██████                          #
-func                        _________STATIC__________              ()->void:pass
+#         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
+#         ████  ████ ██         ██    ██   ██ ██    ██ ██   ██ ██              #
+#         ██ ████ ██ █████      ██    ███████ ██    ██ ██   ██ ███████         #
+#         ██  ██  ██ ██         ██    ██   ██ ██    ██ ██   ██      ██         #
+#         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
+func                        _________METHODS_________              ()->void:pass
 
 ## Cached SVG icon for [param cache_key] (see [member SVG] keys).
 static func get_icon( cache_key:StringName ) -> Texture2D:
