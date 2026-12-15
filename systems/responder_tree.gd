@@ -419,52 +419,27 @@ func                        __Dispatch_______________              ()->void:pass
 # │|___/|_/__/ .__/\__,_|\__\__|_||_|
 # ╰──────────|_|──────────────────────
 
-## Calls the captured [code]_input[/code] callables with [param event] until [param viewport] is handled.
-func dispatch_input( viewport:Viewport, event:InputEvent ) -> void:
-	if is_instance_valid( viewport ):
-		_dispatch( input_walk, &"_input", viewport, event )
-		return
-	push_warning( "ResponderTree.dispatch: viewport is missing" )
-
-
-## Calls the captured [code]_shortcut_input[/code] callables with [param event] until [param viewport] is handled.
-func dispatch_shortcut_input( viewport:Viewport, event:InputEvent ) -> void:
-	if is_instance_valid( viewport ):
-		_dispatch( shortcut_input_walk, &"_shortcut_input", viewport, event )
-		return
-	push_warning( "ResponderTree.dispatch: viewport is missing" )
-
-
-## Calls the captured [code]_unhandled_key_input[/code] callables with [param event] until [param viewport] is handled.
-func dispatch_unhandled_key_input( viewport:Viewport, event:InputEvent ) -> void:
-	if is_instance_valid( viewport ):
-		_dispatch( unhandled_key_input_walk, &"_unhandled_key_input", viewport, event )
-		return
-	push_warning( "ResponderTree.dispatch: viewport is missing" )
-
-
-## Calls the captured [code]_unhandled_input[/code] callables with [param event] until [param viewport] is handled.
-func dispatch_unhandled_input( viewport:Viewport, event:InputEvent ) -> void:
-	if is_instance_valid( viewport ):
-		_dispatch( unhandled_input_walk, &"_unhandled_input", viewport, event )
-		return
-	push_warning( "ResponderTree.dispatch: viewport is missing" )
-
-
 # Callers return when the viewport is missing. This pass assumes that viewport is live.
-# The pass copies the callables it will call. A handler may add or remove a responder
-# before it returns, and this event still belongs to the responders that were in front.
-func _dispatch( walk:Array[Responder], slot:StringName, viewport:Viewport, event:InputEvent ) -> void:
-	var records:Array[Responder] = []
-	records.assign( walk )
+func dispatch( slot:StringName, viewport:Viewport, event:InputEvent ) -> void:
+	# Make a copy of the walk array
+	var records:Array[Responder] = _walks[slot].duplicate()
+
+	# The pass copies the callables it will call. A handler may add or remove a responder
+	# before it returns, and this event still belongs to the responders that were in front.
 	var calls:Array[Callable] = []
 	for record:Responder in records:
 		var captured:Callable = record._callbacks[slot]
+		if captured.is_null():
+			continue
 		calls.append( captured )
 
 	for cb:Callable in calls:
-		if cb.is_valid():
-			cb.call( event )
+		# ensure our callable still points at a valid object
+		if not cb.is_valid():
+			continue
+
+		cb.call( event )
+		# If the InputEvent has been marked as handled by the caller, we can return.
 		if viewport.is_input_handled():
 			return
 

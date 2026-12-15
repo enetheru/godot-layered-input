@@ -30,6 +30,9 @@ const DEFAULT_INPUT_MAP_UID:StringName = &"uid://6hh6cxvfe0kf"
 # ██      ██   ██  ██████  ██      ███████ ██   ██    ██    ██ ███████ ███████ #
 func                        ________PROPERTIES_______              ()->void:pass
 
+# cache the viewport
+var viewport:Viewport
+
 ## The link tree this autoload dispatches.
 var tree:ResponderTree
 
@@ -95,6 +98,9 @@ func _enter_tree() -> void:
 	# A finished tree rebuild is a finished manager rebuild.
 	var _done_hook:int = tree.rebuild_finished.connect( rebuild_finished.emit )
 
+	# Cache the viewport
+	viewport = get_viewport()
+
 	# TODO: An opportunity for saving some cycles only activate when a responder needs it.
 	set_process_input( true )
 	set_process_shortcut_input( true )
@@ -112,23 +118,27 @@ func _exit_tree() -> void:
 
 
 func _input( event:InputEvent ) -> void:
-	assert(is_instance_valid(tree), "missing ResponderTree")
-	tree.dispatch_input( get_viewport(), event )
+	assert( is_instance_valid(tree), "missing ResponderTree" )
+	assert( is_instance_valid(viewport), "missing Viewport" )
+	tree.dispatch( &"_input", viewport, event )
 
 
 func _shortcut_input( event:InputEvent ) -> void:
-	assert(is_instance_valid(tree), "missing ResponderTree")
-	tree.dispatch_shortcut_input( get_viewport(), event )
+	assert( is_instance_valid(tree), "missing ResponderTree" )
+	assert( is_instance_valid(viewport), "missing Viewport" )
+	tree.dispatch( &"_shortcut_input", viewport, event )
 
 
 func _unhandled_key_input( event:InputEvent ) -> void:
-	assert(is_instance_valid(tree), "missing ResponderTree")
-	tree.dispatch_unhandled_key_input( get_viewport(), event )
+	assert( is_instance_valid(tree), "missing ResponderTree" )
+	assert( is_instance_valid(viewport), "missing Viewport" )
+	tree.dispatch( &"_unhandled_key_input", viewport, event )
 
 
 func _unhandled_input( event:InputEvent ) -> void:
-	assert(is_instance_valid(tree), "missing ResponderTree")
-	tree.dispatch_unhandled_input( get_viewport(), event )
+	assert( is_instance_valid(tree), "missing ResponderTree" )
+	assert( is_instance_valid(viewport), "missing Viewport" )
+	tree.dispatch( &"_unhandled_input", viewport, event )
 
 
 #         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
