@@ -60,6 +60,19 @@ var _walks:Dictionary[StringName, Array] = {
 	&"_unhandled_input": unhandled_input_walk,
 }
 
+# Callables in the same order as [member _walks]. A pass copies this list instead of reading each record.
+var _input_calls:Array[Callable] = []
+var _shortcut_input_calls:Array[Callable] = []
+var _unhandled_key_input_calls:Array[Callable] = []
+var _unhandled_input_calls:Array[Callable] = []
+
+var _calls:Dictionary[StringName, Array] = {
+	&"_input": _input_calls,
+	&"_shortcut_input": _shortcut_input_calls,
+	&"_unhandled_key_input": _unhandled_key_input_calls,
+	&"_unhandled_input": _unhandled_input_calls,
+}
+
 ## Table composed from contributing maps, front first.
 var effective_map:CustomInputMap
 
@@ -140,6 +153,7 @@ func                        __Walks__________________              ()->void:pass
 func _rebuild_walks( slots:Array[StringName] ) -> void:
 	for slot:StringName in slots:
 		_walks[slot].clear()
+		_calls[slot].clear()
 
 	_collect_walks( root, slots )
 
@@ -167,6 +181,7 @@ func _collect_walks( record:Responder, slots:Array[StringName] ) -> void:
 		# An inactive record, or an empty slot, is not a member of the pass.
 		if record.active and record._callbacks[slot].is_valid():
 			_walks[slot].append( record )
+			_calls[slot].append( record._callbacks[slot] )
 
 
 # remove_responder has already cleared _tree on the detached branch.
@@ -174,15 +189,20 @@ func _collect_walks( record:Responder, slots:Array[StringName] ) -> void:
 func _drop_unlinked( slots:Array[StringName] ) -> void:
 	for slot:StringName in slots:
 		var walk:Array[Responder] = _walks[slot]
+		var calls:Array = _calls[slot]
 		var write:int = 0
 		for index:int in walk.size():
 			var record:Responder = walk[index]
 			if is_instance_valid( record ) and record._tree == self:
 				walk[write] = record
+				calls[write] = calls[index]
 				write += 1
 
-		if write != walk.size() and walk.resize( write ) != OK:
-			push_error( "ResponderTree._drop_unlinked: walk resize failed" )
+		if write != walk.size():
+			if walk.resize( write ) != OK:
+				push_error( "ResponderTree._drop_unlinked: walk resize failed" )
+			if calls.resize( write ) != OK:
+				push_error( "ResponderTree._drop_unlinked: call resize failed" )
 
 
 # set_active(false) and a cleared slot drop one record. Other members stay.
@@ -193,6 +213,16 @@ func _erase_from_walk( record:Responder, slot:StringName ) -> void:
 		return
 
 	walk.remove_at( index )
+	_calls[slot].remove_at( index )
+
+
+# The record keeps its place. A rebind writes the callable the next pass will copy.
+func _replace_call( record:Responder, slot:StringName, value:Callable ) -> void:
+	var index:int = _walks[slot].find( record )
+	if index < 0:
+		return
+
+	_calls[slot][index] = value
 
 #endregion Walks
 
@@ -421,25 +451,13 @@ func                        __Dispatch_______________              ()->void:pass
 
 # Callers return when the viewport is missing. This pass assumes that viewport is live.
 func dispatch( slot:StringName, viewport:Viewport, event:InputEvent ) -> void:
-	# Make a copy of the walk array
-	var records:Array[Responder] = _walks[slot].duplicate()
-
-	# The pass copies the callables it will call. A handler may add or remove a responder
-	# before it returns, and this event still belongs to the responders that were in front.
-	var calls:Array[Callable] = []
-	for record:Responder in records:
-		var captured:Callable = record._callbacks[slot]
-		if captured.is_null():
-			continue
-		calls.append( captured )
-
+	# Copied at the start. A handler may edit the tree, and this event still calls the callables that were in front.
+	var calls:Array[Callable] = _calls[slot].duplicate()
 	for cb:Callable in calls:
-		# ensure our callable still points at a valid object
 		if not cb.is_valid():
 			continue
 
 		cb.call( event )
-		# If the InputEvent has been marked as handled by the caller, we can return.
 		if viewport.is_input_handled():
 			return
 

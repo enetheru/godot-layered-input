@@ -51,7 +51,7 @@ var _unhandled_key_input:Callable:
 var _unhandled_input:Callable:
 	set = set_unhandled_input
 
-# Slot name to the callable the pass reads. Each setter writes the same value it stores.
+# Slot name to the callable stored for that pass. Each setter writes the same value it stores, and a linked record updates the cached copy.
 var _callbacks:Dictionary[StringName, Callable] = {
 	&"_input": Callable(),
 	&"_shortcut_input": Callable(),
@@ -122,10 +122,8 @@ func set_input_callback( value:Callable ) -> void:
 
 	var was_filled:bool = _input.is_valid()
 	_input = value
-	_callbacks[&"_input"] = value
 	var now_filled:bool = _input.is_valid()
-	if was_filled != now_filled and _tree != null:
-		_retarget_walk( &"_input", now_filled )
+	_write_callback( &"_input", was_filled, now_filled, value )
 
 
 ## Writes [param value]. Gaining the shortcut callable rebuilds that walk. Losing it erases this record.
@@ -135,10 +133,8 @@ func set_shortcut_input( value:Callable ) -> void:
 
 	var was_filled:bool = _shortcut_input.is_valid()
 	_shortcut_input = value
-	_callbacks[&"_shortcut_input"] = value
 	var now_filled:bool = _shortcut_input.is_valid()
-	if was_filled != now_filled and _tree != null:
-		_retarget_walk( &"_shortcut_input", now_filled )
+	_write_callback( &"_shortcut_input", was_filled, now_filled, value )
 
 
 ## Writes [param value]. Gaining the key callable rebuilds that walk. Losing it erases this record.
@@ -148,10 +144,8 @@ func set_unhandled_key_input( value:Callable ) -> void:
 
 	var was_filled:bool = _unhandled_key_input.is_valid()
 	_unhandled_key_input = value
-	_callbacks[&"_unhandled_key_input"] = value
 	var now_filled:bool = _unhandled_key_input.is_valid()
-	if was_filled != now_filled and _tree != null:
-		_retarget_walk( &"_unhandled_key_input", now_filled )
+	_write_callback( &"_unhandled_key_input", was_filled, now_filled, value )
 
 
 ## Writes [param value]. Gaining the unhandled callable rebuilds that walk. Losing it erases this record.
@@ -161,10 +155,21 @@ func set_unhandled_input( value:Callable ) -> void:
 
 	var was_filled:bool = _unhandled_input.is_valid()
 	_unhandled_input = value
-	_callbacks[&"_unhandled_input"] = value
 	var now_filled:bool = _unhandled_input.is_valid()
-	if was_filled != now_filled and _tree != null:
-		_retarget_walk( &"_unhandled_input", now_filled )
+	_write_callback( &"_unhandled_input", was_filled, now_filled, value )
+
+
+# A filled slot that stays filled keeps its place. The pass reads the cached callable, so the new one replaces it.
+# An empty record is unlinked from that walk. Callers still write [member _callbacks] here when the tree is missing.
+func _write_callback( slot:StringName, was_filled:bool, now_filled:bool, value:Callable ) -> void:
+	_callbacks[slot] = value
+	if _tree == null:
+		return
+	if was_filled != now_filled:
+		_retarget_walk( slot, now_filled )
+		return
+	if was_filled:
+		_tree._replace_call( self, slot, value )
 
 
 # A filled slot is an insertion. An emptied slot is one record leaving that walk.
