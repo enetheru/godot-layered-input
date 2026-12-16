@@ -79,7 +79,7 @@ var _calls:Dictionary[StringName, Array] = {
 var effective_map:CustomInputMap
 
 # A second request in the same idle waits on this, so the engine sees one table.
-var _want_rebuild:bool = false
+var _rebuild_scheduled:bool = false
 
 # Held across the engine write and the map signal, so an edit from that signal becomes a follow-up.
 var _rebuilding:bool = false
@@ -173,8 +173,8 @@ func                        __Walks__________________              ()->void:pass
 ## An insertion has no stored index, so these walks are collected again.
 ## Last child is visited first, then the record, which is the order a pass reads.
 ## Each stored array is cleared and filled in place.
-func rebuild_walks( slots:Array[StringName] ) -> void:
-	for slot:StringName in slots:
+func rebuild_walks( slots:Dictionary[StringName,bool] ) -> void:
+	for slot:StringName in slots.keys():
 		_walks[slot].clear()
 		_calls[slot].clear()
 
@@ -184,10 +184,10 @@ func rebuild_walks( slots:Array[StringName] ) -> void:
 ## Turning a record on puts it back in every filled walk.
 ## The index comes from one collect.
 func rebuild_record( record:Responder ) -> void:
-	var slots:Array[StringName] = []
+	var slots:Dictionary[StringName, bool] = {}
 	for slot:StringName in CALLBACK_SLOTS:
 		if record._callbacks[slot].is_valid():
-			slots.append( slot )
+			slots[slot] = true
 
 	if slots.is_empty():
 		return
@@ -197,8 +197,8 @@ func rebuild_record( record:Responder ) -> void:
 
 ## remove_responder has already cleared _tree on the detached branch.
 ## Survivors stay in the stored order. The array object stays the one the passes hold.
-func drop_unlinked( slots:Array[StringName] ) -> void:
-	for slot:StringName in slots:
+func drop_unlinked( slots:Dictionary[StringName, bool] ) -> void:
+	for slot:StringName in slots.keys():
 		var walk:Array[Responder] = _walks[slot]
 		var calls:Array = _calls[slot]
 		var write:int = 0
@@ -237,12 +237,13 @@ func replace_call( record:Responder, slot:StringName, value:Callable ) -> void:
 
 
 # _rebuild_walks calls this after the destination walks are clear.
-func _collect_walks( record:Responder, slots:Array[StringName] ) -> void:
+# FIXME use a non recursive method.
+func _collect_walks( record:Responder, slots:Dictionary[StringName,bool] ) -> void:
 	var kids:Array[Responder] = record.children
 	for index:int in range( kids.size() - 1, -1, -1 ):
 		_collect_walks( kids[index], slots )
 
-	for slot:StringName in slots:
+	for slot:StringName in slots.keys():
 		# An inactive record, or an empty slot, is not a member of the pass.
 		if record.active and record._callbacks[slot].is_valid():
 			_walks[slot].append( record )
@@ -264,8 +265,8 @@ func                        __Map____________________              ()->void:pass
 ## Queues one deferred rebuild of the whole table. Further requests wait for that rebuild to finish.
 func request_rebuild() -> void:
 	_full = true
-	if not _want_rebuild:
-		_schedule()
+	if not _rebuild_scheduled:
+		_schedule_rebuild()
 
 
 ## Queues one deferred rewrite of the keys in [param names].
@@ -282,21 +283,21 @@ func request_patch( names:Dictionary[StringName, bool] ) -> void:
 		_patch_names[action_name] = true
 		added = true
 
-	if added or not _want_rebuild:
-		_schedule()
+	if added or not _rebuild_scheduled:
+		_schedule_rebuild()
 
 
 ## Suspends until [signal rebuild_finished] while a rebuild is queued or running.
 func until_rebuilt() -> void:
-	while _want_rebuild or _rebuilding:
+	while _rebuild_scheduled or _rebuilding:
 		await rebuild_finished
 
 
-# Callers return when _want_rebuild is already set, so this is entered once per queued compose.
+# Callers return when _rebuild_scheduled is already set, so this is entered once per queued compose.
 # Do not defer while _rebuilding. The running compose defers the one follow-up.
 # A defer here as well would line up a second rebuild.
-func _schedule() -> void:
-	_want_rebuild = true
+func _schedule_rebuild() -> void:
+	_rebuild_scheduled = true
 	if _rebuilding:
 		return
 
@@ -308,7 +309,7 @@ func _can_rebuild() -> String:
 	if _rebuilding:
 		return "A compose is in progress."
 
-	if not _want_rebuild:
+	if not _rebuild_scheduled:
 		return "The queue was consumed."
 
 	if not is_instance_valid( root ):
@@ -327,7 +328,7 @@ func _rebuild_checked() -> bool:
 	if reason != _RebuildRootGone:
 		return false
 
-	_want_rebuild = false
+	_rebuild_scheduled = false
 	_full = false
 	_patch_names.clear()
 	rebuild_finished.emit()
@@ -351,7 +352,7 @@ func _rebuild( force_full:bool = true ) -> void:
 	# _rebuilding stays up through the map signal so a new request is the one follow-up.
 	_full = false
 	_patch_names.clear()
-	_want_rebuild = false
+	_rebuild_scheduled = false
 	_rebuilding = true
 
 	# Compose needs a table. The first one writes every name.
@@ -371,7 +372,7 @@ func _rebuild( force_full:bool = true ) -> void:
 	_write_dirty( dirty )
 	input_map_changed.emit( effective_map )
 	_rebuilding = false
-	if _want_rebuild:
+	if _rebuild_scheduled:
 		_rebuild_checked.call_deferred()
 		return
 
@@ -380,16 +381,16 @@ func _rebuild( force_full:bool = true ) -> void:
 
 # The cached list is the reverse of _collect_maps. It stays until a contributor changes.
 func _ensure_layers() -> void:
-	if not layers_dirty:
-		return
-
 	_layers.clear()
+
 	_collect_maps( root, _layers )
 	_layers.reverse()
+
 	layers_dirty = false
 
 
-# An inactive parent stays out of the table. An active child is still a layer of its own.
+# An inactive parent stays out of the table.
+# An active child is still a layer of its own.
 func _collect_maps( record:Responder, out:Array[CustomInputMap] ) -> void:
 	if record.contributes_map():
 		out.append( record.input_map )
@@ -401,7 +402,8 @@ func _collect_maps( record:Responder, out:Array[CustomInputMap] ) -> void:
 # Callers of _rebuild have a live root.
 # Front write stays, then the startup map fills a name nobody wrote. A row that already matches is left in place.
 func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
-	_ensure_layers()
+	if layers_dirty:
+		_ensure_layers()
 	var claimed:Dictionary[StringName, bool] = {}
 	var filling:bool = effective_map.actions.is_empty()
 
@@ -473,41 +475,13 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 		_forget_name( action_name )
 
 
-# The same source, revision, and share flag still produced the stored row.
-func _resolve_name(
-			action_name:StringName,
-			source_row:InputAction,
-			share:bool,
-			filling:bool,
-			dirty:Dictionary[StringName, bool],
-			baseline_fill:bool ) -> void:
-	if baseline_fill:
-		_baseline_only[action_name] = true
-	elif _baseline_only.has( action_name ):
-		@warning_ignore("return_value_discarded")
-		_baseline_only.erase( action_name )
-
-	var rev:int = source_row._revision if source_row != null else 0
-	if not filling \
-	and _winner_action.has( action_name ) \
-	and _winner_action[action_name] == source_row \
-	and _winner_rev[action_name] == rev \
-	and _winner_share[action_name] == share:
-		return
-
-	if effective_map.resolve_action( action_name, source_row, share, filling ):
-		dirty[action_name] = true
-	_winner_action[action_name] = source_row
-	_winner_rev[action_name] = rev
-	_winner_share[action_name] = share
-
-
 # Callers of _rebuild have a live root, and this runs only for a patch.
 # A layer edit owns a few names. The other rows, including stock, stay where they are.
 func _compose_names(
 			names:Dictionary[StringName, bool],
 			dirty:Dictionary[StringName, bool] ) -> void:
-	_ensure_layers()
+	if layers_dirty:
+		_ensure_layers()
 	var baseline:CustomInputMap = CustomInputMap.engine_baseline()
 	for action_name:StringName in names:
 		# Layers are stored front first. The first map that owns the name wins.
@@ -542,6 +516,36 @@ func _compose_names(
 
 		var source_row:InputAction = source.actions[action_name]
 		_resolve_name( action_name, source_row, share, false, dirty, baseline_fill )
+
+
+# The same source, revision, and share flag still produced the stored row.
+func _resolve_name(
+			action_name:StringName,
+			source_row:InputAction,
+			share:bool,
+			filling:bool,
+			dirty:Dictionary[StringName, bool],
+			baseline_fill:bool ) -> void:
+	if baseline_fill:
+		_baseline_only[action_name] = true
+	elif _baseline_only.has( action_name ):
+		@warning_ignore("return_value_discarded")
+		_baseline_only.erase( action_name )
+
+	var rev:int = source_row._revision if source_row != null else 0
+	if not filling \
+	and _winner_action.has( action_name ) \
+	and _winner_action[action_name] == source_row \
+	and _winner_rev[action_name] == rev \
+	and _winner_share[action_name] == share:
+		return
+
+	if effective_map.resolve_action( action_name, source_row, share, filling ):
+		dirty[action_name] = true
+	_winner_action[action_name] = source_row
+	_winner_rev[action_name] = rev
+	_winner_share[action_name] = share
+
 
 
 # The name left the table. The next compose must not keep the old winner.

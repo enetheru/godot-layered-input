@@ -32,26 +32,31 @@ var active:bool = true:
 	set = set_active
 
 ## Callable for the pass before the GUI. It takes the [InputEvent].
-## An empty callable stays off that walk. Filling it rebuilds the walk. Clearing it erases this record.
+## An empty callable stays off that walk. Filling it rebuilds the walk.
+## Clearing it erases this record.
 var _input:Callable:
 	set = set_input_callback
 
 ## Callable for the pass after the GUI for a key, a shortcut, or a joypad button.
-## An empty callable stays off that walk. Filling it rebuilds the walk. Clearing it erases this record.
+## An empty callable stays off that walk. Filling it rebuilds the walk.
+## Clearing it erases this record.
 var _shortcut_input:Callable:
 	set = set_shortcut_input
 
 ## Callable for a key still unhandled after the shortcut pass.
-## An empty callable stays off that walk. Filling it rebuilds the walk. Clearing it erases this record.
+## An empty callable stays off that walk. Filling it rebuilds the walk.
+## Clearing it erases this record.
 var _unhandled_key_input:Callable:
 	set = set_unhandled_key_input
 
 ## Callable for an event still left after the key pass.
-## An empty callable stays off that walk. Filling it rebuilds the walk. Clearing it erases this record.
+## An empty callable stays off that walk. Filling it rebuilds the walk.
+## Clearing it erases this record.
 var _unhandled_input:Callable:
 	set = set_unhandled_input
 
-# Slot name to the callable stored for that pass. Each setter writes the same value it stores, and a linked record updates the cached copy.
+# Slot name to the callable stored for that pass.
+# Each setter writes the same value it stores, and a linked record updates the cached copy.
 var _callbacks:Dictionary[StringName, Callable] = {
 	&"_input": Callable(),
 	&"_shortcut_input": Callable(),
@@ -211,8 +216,8 @@ func _write_callback( slot:StringName, was_filled:bool, now_filled:bool, value:C
 func _retarget_walk( slot:StringName, now_filled:bool ) -> void:
 	if now_filled:
 		# One filled callback. The insertion case of rebuilding the walks.
-		var slots:Array[StringName] = []
-		slots.append( slot )
+		var slots:Dictionary[StringName, bool] = {}
+		slots[slot] = true
 		_tree.rebuild_walks( slots )
 		return
 
@@ -246,7 +251,7 @@ func                        __Children_______________              ()->void:pass
 ## Appends [param record] as the last child.
 func add_responder( record:Responder ) -> void:
 	assert( is_instance_valid( record ), "invalid Responder")
-	assert( record == self, "cannot add Responder to itself")
+	assert( record != self, "cannot add Responder to itself")
 	assert( record.parent == null, "Responder already has a parent")
 	assert( record._tree == null, "Responder is in a tree")
 	if record.parent == self: # no work to do.
@@ -258,9 +263,9 @@ func add_responder( record:Responder ) -> void:
 	if not is_instance_valid(_tree):
 		return
 
-	var slots:Array[StringName] = []
+	var slots:Dictionary[StringName, bool] = {}
 	var names:Dictionary[StringName, bool] = {}
-	_bind_tree( record, _tree, slots, names )
+	record._bind_tree( _tree, slots, names )
 
 	if not slots.is_empty():
 		_tree.rebuild_walks( slots )
@@ -278,9 +283,9 @@ func remove_responder( record:Responder ) -> void:
 	record.parent = null
 	children.erase( record )
 
-	var slots:Array[StringName] = []
+	var slots:Dictionary[StringName, bool] = {}
 	var names:Dictionary[StringName, bool] = {}
-	_unbind_tree( record, slots, names )
+	record._unbind_tree( slots, names )
 
 	if not is_instance_valid(_tree):
 		return
@@ -307,46 +312,41 @@ func pop_responder() -> Responder:
 
 
 func _bind_tree(
-			record:Responder,
 			tree:ResponderTree,
-			slots:Array[StringName],
+			slots:Dictionary[StringName, bool],
 			names:Dictionary[StringName, bool] ) -> void:
-	record._tree = tree
-	record._note_membership( slots, names )
-	for child:Responder in record.children:
-		_bind_tree( child, tree, slots, names )
+	_tree = tree
+	if active:
+		# Collect slot names
+		for slot:StringName in _callbacks.keys():
+			if _callbacks[slot].is_valid():
+				slots[slot] = true
+
+		# collect map names
+		if is_instance_valid(input_map):
+			for action_name:StringName in input_map.actions:
+				names[action_name] = true
+
+	for child:Responder in children:
+		child._bind_tree( tree, slots, names )
 
 
 func _unbind_tree(
-			record:Responder,
-			slots:Array[StringName],
+			slots:Dictionary[StringName, bool],
 			names:Dictionary[StringName, bool] ) -> void:
-	record._note_membership( slots, names )
-	record._tree = null
-	for child:Responder in record.children:
-		_unbind_tree( child, slots, names )
+	if active:
+		# Collect slot names
+		for slot:StringName in _callbacks.keys():
+			if _callbacks[slot].is_valid():
+				slots[slot] = true
 
+		# collect map names
+		if is_instance_valid(input_map):
+			for action_name:StringName in input_map.actions:
+				names[action_name] = true
 
-# Active filled slots, and the names a contributing map owns.
-func _note_membership(
-			slots:Array[StringName],
-			names:Dictionary[StringName, bool] ) -> void:
-	if not active:
-		return
-
-	_note_slot( slots, &"_input", _input )
-	_note_slot( slots, &"_shortcut_input", _shortcut_input )
-	_note_slot( slots, &"_unhandled_key_input", _unhandled_key_input )
-	_note_slot( slots, &"_unhandled_input", _unhandled_input )
-
-	# append map names
-	if is_instance_valid(input_map):
-		for action_name:StringName in input_map.actions:
-			names[action_name] = true
-
-
-func _note_slot( slots:Array[StringName], slot:StringName, callback:Callable ) -> void:
-	if callback.is_valid() and not slots.has( slot ):
-		slots.append( slot )
+	_tree = null
+	for child:Responder in children:
+		child._unbind_tree( slots, names )
 
 #endregion Children
