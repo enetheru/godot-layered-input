@@ -392,11 +392,16 @@ func _ensure_layers() -> void:
 # An inactive parent stays out of the table.
 # An active child is still a layer of its own.
 func _collect_maps( record:Responder, out:Array[CustomInputMap] ) -> void:
-	if record.contributes_map():
+	if is_instance_valid( record.input_map ) and record.active:
 		out.append( record.input_map )
 
 	for child:Responder in record.children:
-		_collect_maps( child, out )
+		# avoid a recursive call if the child has no children.
+		if child.children.is_empty():
+			if is_instance_valid( child.input_map ) and child.active:
+				out.append( child.input_map )
+		else:
+			_collect_maps( child, out )
 
 
 # Callers of _rebuild have a live root.
