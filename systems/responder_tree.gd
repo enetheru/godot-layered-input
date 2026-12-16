@@ -275,43 +275,67 @@ func _schedule() -> void:
 	if _rebuilding:
 		return
 
-	_rebuild_input_map.call_deferred( false )
+	_rebuild_checked.call_deferred()
 
 
-# Callers return when a compose is already queued. _schedule defers this only when not _rebuilding.
-# The running compose defers the one follow-up after _rebuilding is cleared.
-# A direct call composes every name. An idle call passes false.
-# This returns when a compose is in progress, when that idle call finds the queue consumed,
-# or when the root is gone.
-func _rebuild_input_map( force_full:bool = true ) -> void:
+# _can_rebuild returns this when root has been freed. _rebuild_checked drops the queue for it.
+const _RebuildRootGone:String = "The root is gone."
+
+
+# Empty when an idle compose may run.
+func _can_rebuild() -> String:
 	if _rebuilding:
-		return
+		return "A compose is in progress."
 
-	if not force_full and not _want_rebuild:
-		return
+	if not _want_rebuild:
+		return "The queue was consumed."
 
 	if not is_instance_valid( root ):
+		return _RebuildRootGone
+
+	return ""
+
+
+# Idle entry. A freed root drops the queue and wakes until_rebuilt. Any other reason leaves the queue alone.
+func _rebuild_checked() -> bool:
+	var reason:String = _can_rebuild()
+	if reason.is_empty():
+		_rebuild( false )
+		return true
+
+	if reason == _RebuildRootGone:
 		_want_rebuild = false
 		_full = false
 		_patch_names.clear()
 		rebuild_finished.emit()
-		return
+	return false
 
+
+# Precondition: root is live and no compose is in progress.
+# A direct call composes every name. _rebuild_checked passes false.
+func _rebuild( force_full:bool = true ) -> void:
+	assert( not _rebuilding, "ResponderTree._rebuild: compose is in progress" )
+	assert( is_instance_valid( root ), "ResponderTree._rebuild: root is gone" )
+
+	# The queue flags are cleared before the walk, so this compose keeps its scope in locals.
 	var full:bool = force_full or _full
 	var pending:Dictionary[StringName, bool] = {}
 	if not full:
 		for action_name:StringName in _patch_names:
 			pending[action_name] = true
 
+	# The queue opens before the walk. _rebuilding stays up through the map signal so a new request is the one follow-up.
 	_full = false
 	_patch_names.clear()
 	_want_rebuild = false
 	_rebuilding = true
 
+	# Compose needs a table. The first one writes every name.
 	if effective_map == null:
 		effective_map = CustomInputMap.new()
 		full = true
 
+	# The event cache keeps copies after the source action is gone. Fold the queued scope and record the names that changed.
 	CustomInputMap._sweep_cached_events()
 	var dirty:Dictionary[StringName, bool] = {}
 	if full:
@@ -319,17 +343,18 @@ func _rebuild_input_map( force_full:bool = true ) -> void:
 	else:
 		_compose_names( pending, dirty )
 
+	# Changed names go to the engine while listeners still see a running compose. A request from them is deferred once, and a quiet compose wakes until_rebuilt.
 	_write_dirty( dirty )
 	input_map_changed.emit( effective_map )
 	_rebuilding = false
 	if _want_rebuild:
-		_rebuild_input_map.call_deferred( false )
+		_rebuild_checked.call_deferred()
 		return
 
 	rebuild_finished.emit()
 
 
-# _rebuild_input_map calls this only after its own early returns, so the root is present.
+# Callers of _rebuild have a live root.
 # Front write stays, then the startup map fills a name nobody wrote. A row that already matches is left in place.
 func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 	var claimed:Dictionary[StringName, bool] = {}
@@ -374,7 +399,7 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 		dirty[action_name] = true
 
 
-# _rebuild_input_map calls this only after its own early returns, and only for a patch.
+# Callers of _rebuild have a live root, and this runs only for a patch.
 # A layer edit owns a few names. The other rows, including stock, stay where they are.
 func _compose_names(
 		names:Dictionary[StringName, bool],
