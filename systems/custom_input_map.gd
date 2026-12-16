@@ -36,7 +36,7 @@ func                        ________PROPERTIES_______              ()->void:pass
 static var _engine_baseline:CustomInputMap
 
 ## Instance id of a source action to its duplicated events and the objects they came from.
-static var _dup_events:Dictionary = {}
+static var _dup_events:Dictionary[int, Dictionary] = {}
 
 ## Maps action names to [InputAction] definitions (or [code]null[/code]).
 ## [br]This is the map. Compose reads it directly.
@@ -398,10 +398,10 @@ func _cached_events( ia:InputAction ) -> Array[InputEvent]:
 	var evs:Array[InputEvent] = ia.events
 	for i:int in evs.size():
 		var ev:InputEvent = evs[i]
-		if not is_instance_valid( ev ):
-			continue
-		source.append( ev )
-		stored.append( ev.duplicate() as InputEvent )
+		if is_instance_valid( ev ):
+			source.append( ev )
+			stored.append( ev.duplicate() as InputEvent )
+
 	_dup_events[id] = {
 		&"owner": weakref( ia ),
 		&"events": stored,
@@ -428,13 +428,11 @@ func _same_event_objects(
 ## Drop copies whose source action has been freed.
 static func sweep_cached_events() -> void:
 	var dead:Array[int] = []
-	for key:Variant in _dup_events:
-		if key is int:
-			var id:int = key
-			var row:Dictionary = _dup_events[id]
-			var owner:WeakRef = row[&"owner"]
-			if owner.get_ref() == null:
-				dead.append( id )
+	for id:int in _dup_events:
+		var owner:WeakRef = _dup_events[id][&"owner"]
+		if owner.get_ref() == null:
+			dead.append( id )
+
 	for id:int in dead:
 		@warning_ignore("return_value_discarded")
 		_dup_events.erase( id )
