@@ -582,7 +582,7 @@ static func version_check() -> void:
 	if not parsed is Dictionary:
 		return
 	online_version = parsed
-	if online_version.get( "version", "" ) != V:
+	if online_version.get( &"version", "" ) != V:
 		print_rich(
 				"[color=yellow][url=%s]Settings update available: %s → %s[/url][/color]"
 				% [ S, V, online_version.version ] )

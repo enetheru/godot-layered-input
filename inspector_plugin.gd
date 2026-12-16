@@ -18,8 +18,11 @@ const EditorScene = preload( "ui/input_map_editor.tscn" )
 func                        ________PROPERTIES_______              ()->void:pass
 
 var _plugin:LIMPlugin
+
 var _wrap:MarginContainer
+
 var _editor:InputMapEditor
+
 var _insp_resized_cb:Callable = Callable()
 
 
@@ -43,14 +46,12 @@ func                        ________OVERRIDES________              ()->void:pass
 
 ## Delegate to the host plugin ([method EditorPlugin] inspector_can_handle).
 func _can_handle( object:Object ) -> bool:
-	if _plugin == null:
-		return false
-	return _plugin.inspector_can_handle( object )
+	return _plugin.inspector_can_handle( object ) if is_instance_valid(_plugin) else false
 
 
 ## Embed a resource-mode [InputMapEditor] for the inspected [CustomInputMap].
 func _parse_begin( object:Object ) -> void:
-	if _plugin == null or not ( object is CustomInputMap ):
+	if not is_instance_valid(_plugin) or not ( object is CustomInputMap ):
 		return
 
 	# Re-parse: drop previous bind/resize before building a new control tree.
@@ -109,6 +110,7 @@ func                        _________METHODS_________              ()->void:pass
 
 ## Bind the owning [EditorPlugin] (host session) for can-handle and height APIs.
 func setup( plugin:EditorPlugin ) -> void:
+	assert( is_instance_valid(plugin), "plugin instance is invalid")
 	_plugin = plugin
 
 
@@ -131,9 +133,10 @@ func                        ________INTERNAL_________              ()->void:pass
 func _fit_inspector_height() -> void:
 	if not is_instance_valid( _wrap ) or not is_instance_valid( _editor ):
 		return
+
 	var min_h:float = 280.0
-	if _plugin != null:
-		min_h = _plugin.get_settings_panel_min_height()
+	if is_instance_valid(_plugin):
+		min_h = _plugin.panel_min_height
 
 	var insp:EditorInspector = EditorInterface.get_inspector()
 	var target:float = min_h
@@ -146,8 +149,7 @@ func _fit_inspector_height() -> void:
 
 
 func _unbind_editor() -> void:
-	if _plugin != null \
-	and is_instance_valid( _editor ):
+	if is_instance_valid(_plugin) and is_instance_valid( _editor ):
 		_plugin.unbind_inspector_editor( _editor )
 	_editor = null
 	_wrap = null

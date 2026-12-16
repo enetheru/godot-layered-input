@@ -350,7 +350,7 @@ func popup_and_configure(
 	# Action dicts from the tree use StringName keys (&"events"); accept either.
 	var events:Array = current_action.get(
 			&"events",
-			current_action.get( "events", [] ) )
+			current_action.get( &"events", [] ) )
 	_action_events = events.duplicate()
 
 	if is_instance_valid( event ):
@@ -416,6 +416,7 @@ func _focus_listener() -> void:
 	if _focus_listener_running:
 		return
 	_focus_listener_running = true
+	@warning_ignore("missing_await")
 	_run_focus_listener()
 
 

@@ -29,6 +29,8 @@ const CALLBACK_SLOTS:Array[StringName] = [
 	&"_unhandled_input",
 ]
 
+# _can_rebuild returns this when root has been freed. _rebuild_checked drops the queue for it.
+const _RebuildRootGone:String = "The root is gone."
 
 # ██████  ██████   ██████  ██████  ███████ ██████  ████████ ██ ███████ ███████ #
 # ██   ██ ██   ██ ██    ██ ██   ██ ██      ██   ██    ██    ██ ██      ██      #
@@ -87,6 +89,27 @@ var _full:bool = false
 
 # Names a layer edit owns, kept until idle so that compose can skip the stock map.
 var _patch_names:Dictionary[StringName, bool] = {}
+
+# Contributing maps, front first. Collected again after a record joins, leaves, or starts or stops contributing.
+var _layers:Array[CustomInputMap] = []
+
+# The next compose collects _layers. A contributor change sets this.
+var layers_dirty:bool = true
+
+# Action that won each name on the last resolve.
+var _winner_action:Dictionary[StringName, InputAction] = {}
+
+# InputAction._revision stored with that resolve. A later edit forces a new resolve.
+var _winner_rev:Dictionary[StringName, int] = {}
+
+# Share flag stored with that resolve. A stock row shares events. A gameplay row keeps copies.
+var _winner_share:Dictionary[StringName, bool] = {}
+
+# Baseline last walked. A later full compose skips that walk while this object still covers the gaps.
+var _baseline_seen:CustomInputMap
+
+# Names filled from the baseline because no layer wrote them.
+var _baseline_only:Dictionary[StringName, bool] = {}
 
 
 #            ███████ ██  ██████  ███    ██  █████  ██      ███████             #
@@ -147,10 +170,10 @@ func                        __Walks__________________              ()->void:pass
 # │  \_/\_/\__,_|_|_\_\/__/
 # ╰─────────────────────────
 
-# An insertion has no stored index, so these walks are collected again.
-# Last child is visited first, then the record, which is the order a pass reads.
-# Each stored array is cleared and filled in place.
-func _rebuild_walks( slots:Array[StringName] ) -> void:
+## An insertion has no stored index, so these walks are collected again.
+## Last child is visited first, then the record, which is the order a pass reads.
+## Each stored array is cleared and filled in place.
+func rebuild_walks( slots:Array[StringName] ) -> void:
 	for slot:StringName in slots:
 		_walks[slot].clear()
 		_calls[slot].clear()
@@ -158,7 +181,8 @@ func _rebuild_walks( slots:Array[StringName] ) -> void:
 	_collect_walks( root, slots )
 
 
-## Turning a record on puts it back in every filled walk. The index comes from one collect.
+## Turning a record on puts it back in every filled walk.
+## The index comes from one collect.
 func rebuild_record( record:Responder ) -> void:
 	var slots:Array[StringName] = []
 	for slot:StringName in CALLBACK_SLOTS:
@@ -168,7 +192,48 @@ func rebuild_record( record:Responder ) -> void:
 	if slots.is_empty():
 		return
 
-	_rebuild_walks( slots )
+	rebuild_walks( slots )
+
+
+## remove_responder has already cleared _tree on the detached branch.
+## Survivors stay in the stored order. The array object stays the one the passes hold.
+func drop_unlinked( slots:Array[StringName] ) -> void:
+	for slot:StringName in slots:
+		var walk:Array[Responder] = _walks[slot]
+		var calls:Array = _calls[slot]
+		var write:int = 0
+		for index:int in walk.size():
+			var record:Responder = walk[index]
+			if is_instance_valid( record ) and record._tree == self:
+				walk[write] = record
+				calls[write] = calls[index]
+				write += 1
+
+		if write != walk.size():
+			if walk.resize( write ) != OK:
+				push_error( "ResponderTree.drop_unlinked: walk resize failed" )
+			if calls.resize( write ) != OK:
+				push_error( "ResponderTree.drop_unlinked: call resize failed" )
+
+
+## set_active(false) and a cleared slot drop one record. Other members stay.
+func erase_from_walk( record:Responder, slot:StringName ) -> void:
+	var walk:Array[Responder] = _walks[slot]
+	var index:int = walk.find( record )
+	if index < 0:
+		return
+
+	walk.remove_at( index )
+	_calls[slot].remove_at( index )
+
+
+## The record keeps its place. A rebind writes the callable the next pass will copy.
+func replace_call( record:Responder, slot:StringName, value:Callable ) -> void:
+	var index:int = _walks[slot].find( record )
+	if index < 0:
+		return
+
+	_calls[slot][index] = value
 
 
 # _rebuild_walks calls this after the destination walks are clear.
@@ -183,46 +248,6 @@ func _collect_walks( record:Responder, slots:Array[StringName] ) -> void:
 			_walks[slot].append( record )
 			_calls[slot].append( record._callbacks[slot] )
 
-
-# remove_responder has already cleared _tree on the detached branch.
-# Survivors stay in the stored order. The array object stays the one the passes hold.
-func _drop_unlinked( slots:Array[StringName] ) -> void:
-	for slot:StringName in slots:
-		var walk:Array[Responder] = _walks[slot]
-		var calls:Array = _calls[slot]
-		var write:int = 0
-		for index:int in walk.size():
-			var record:Responder = walk[index]
-			if is_instance_valid( record ) and record._tree == self:
-				walk[write] = record
-				calls[write] = calls[index]
-				write += 1
-
-		if write != walk.size():
-			if walk.resize( write ) != OK:
-				push_error( "ResponderTree._drop_unlinked: walk resize failed" )
-			if calls.resize( write ) != OK:
-				push_error( "ResponderTree._drop_unlinked: call resize failed" )
-
-
-# set_active(false) and a cleared slot drop one record. Other members stay.
-func _erase_from_walk( record:Responder, slot:StringName ) -> void:
-	var walk:Array[Responder] = _walks[slot]
-	var index:int = walk.find( record )
-	if index < 0:
-		return
-
-	walk.remove_at( index )
-	_calls[slot].remove_at( index )
-
-
-# The record keeps its place. A rebind writes the callable the next pass will copy.
-func _replace_call( record:Responder, slot:StringName, value:Callable ) -> void:
-	var index:int = _walks[slot].find( record )
-	if index < 0:
-		return
-
-	_calls[slot][index] = value
 
 #endregion Walks
 
@@ -278,10 +303,6 @@ func _schedule() -> void:
 	_rebuild_checked.call_deferred()
 
 
-# _can_rebuild returns this when root has been freed. _rebuild_checked drops the queue for it.
-const _RebuildRootGone:String = "The root is gone."
-
-
 # Empty when an idle compose may run.
 func _can_rebuild() -> String:
 	if _rebuilding:
@@ -303,11 +324,13 @@ func _rebuild_checked() -> bool:
 		_rebuild( false )
 		return true
 
-	if reason == _RebuildRootGone:
-		_want_rebuild = false
-		_full = false
-		_patch_names.clear()
-		rebuild_finished.emit()
+	if reason != _RebuildRootGone:
+		return false
+
+	_want_rebuild = false
+	_full = false
+	_patch_names.clear()
+	rebuild_finished.emit()
 	return false
 
 
@@ -324,7 +347,8 @@ func _rebuild( force_full:bool = true ) -> void:
 		for action_name:StringName in _patch_names:
 			pending[action_name] = true
 
-	# The queue opens before the walk. _rebuilding stays up through the map signal so a new request is the one follow-up.
+	# The queue opens before the walk.
+	# _rebuilding stays up through the map signal so a new request is the one follow-up.
 	_full = false
 	_patch_names.clear()
 	_want_rebuild = false
@@ -335,15 +359,15 @@ func _rebuild( force_full:bool = true ) -> void:
 		effective_map = CustomInputMap.new()
 		full = true
 
-	# The event cache keeps copies after the source action is gone. Fold the queued scope and record the names that changed.
-	CustomInputMap._sweep_cached_events()
+	# Fold the queued scope. An unchanged winning action stays, and the changed names are kept for the engine.
 	var dirty:Dictionary[StringName, bool] = {}
 	if full:
 		_compose_all( dirty )
 	else:
 		_compose_names( pending, dirty )
 
-	# Changed names go to the engine while listeners still see a running compose. A request from them is deferred once, and a quiet compose wakes until_rebuilt.
+	# Changed names go to the engine while listeners still see a running compose.
+	# A request from them is deferred once, and a quiet compose wakes until_rebuilt.
 	_write_dirty( dirty )
 	input_map_changed.emit( effective_map )
 	_rebuilding = false
@@ -354,37 +378,86 @@ func _rebuild( force_full:bool = true ) -> void:
 	rebuild_finished.emit()
 
 
+# The cached list is the reverse of _collect_maps. It stays until a contributor changes.
+func _ensure_layers() -> void:
+	if not layers_dirty:
+		return
+
+	_layers.clear()
+	_collect_maps( root, _layers )
+	_layers.reverse()
+	layers_dirty = false
+
+
+# An inactive parent stays out of the table. An active child is still a layer of its own.
+func _collect_maps( record:Responder, out:Array[CustomInputMap] ) -> void:
+	if record.contributes_map():
+		out.append( record.input_map )
+
+	for child:Responder in record.children:
+		_collect_maps( child, out )
+
+
 # Callers of _rebuild have a live root.
 # Front write stays, then the startup map fills a name nobody wrote. A row that already matches is left in place.
 func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
+	_ensure_layers()
 	var claimed:Dictionary[StringName, bool] = {}
 	var filling:bool = effective_map.actions.is_empty()
-	var layers:Array[CustomInputMap] = []
-	_collect_maps( root, layers )
-	layers.reverse()
-	for layer:CustomInputMap in layers:
+
+	# An empty table has no stored winners. The next resolve fills them.
+	if filling:
+		_winner_action.clear()
+		_winner_rev.clear()
+		_winner_share.clear()
+		_baseline_only.clear()
+		_baseline_seen = null
+
+	var baseline:CustomInputMap = CustomInputMap.engine_baseline()
+	for layer:CustomInputMap in _layers:
 		# Stock and the startup engine map are the rows a later compose must not copy.
-		var share:bool = layer == DefaultInputMap or layer == CustomInputMap.engine_baseline()
+		var share:bool = layer == DefaultInputMap or layer == baseline
 		for action_name:StringName in layer.actions:
 			if claimed.has( action_name ):
 				continue
 
 			claimed[action_name] = true
 			var layer_row:InputAction = layer.actions[action_name]
-			if effective_map.project_action( action_name,
-						layer_row, share, filling ):
-				dirty[action_name] = true
+			_resolve_name( action_name, layer_row, share, filling, dirty, false )
 
-	var baseline:CustomInputMap = CustomInputMap.engine_baseline()
-	for action_name:StringName in baseline.actions:
-		if claimed.has( action_name ):
-			continue
+	# This baseline object is unchanged, and no dropped layer name falls through to it.
+	var baseline_holds:bool = false
+	if not filling and is_instance_valid( _baseline_seen ) and _baseline_seen == baseline:
+		baseline_holds = true
+		for action_name:StringName in _winner_action:
+			if _baseline_only.has( action_name ) or claimed.has( action_name ):
+				continue
+			if baseline.actions.has( action_name ):
+				baseline_holds = false
+				break
 
-		claimed[action_name] = true
-		var baseline_row:InputAction = baseline.actions[action_name]
-		if effective_map.project_action( action_name,
-					baseline_row, true, filling ):
-			dirty[action_name] = true
+	if baseline_holds:
+		# Keep the baseline names claimed so the release scan leaves them.
+		var covered:Array[StringName] = []
+		for action_name:StringName in _baseline_only:
+			if claimed.has( action_name ):
+				covered.append( action_name )
+				continue
+			claimed[action_name] = true
+		for action_name:StringName in covered:
+			@warning_ignore("return_value_discarded")
+			_baseline_only.erase( action_name )
+	else:
+		# Fold every baseline name no layer wrote, and remember that set.
+		_baseline_seen = baseline
+		_baseline_only.clear()
+		for action_name:StringName in baseline.actions:
+			if claimed.has( action_name ):
+				continue
+
+			claimed[action_name] = true
+			var baseline_row:InputAction = baseline.actions[action_name]
+			_resolve_name( action_name, baseline_row, true, filling, dirty, true )
 
 	if effective_map.actions.size() == claimed.size():
 		return
@@ -397,52 +470,88 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 		@warning_ignore("return_value_discarded")
 		effective_map.actions.erase( action_name )
 		dirty[action_name] = true
+		_forget_name( action_name )
+
+
+# The same source, revision, and share flag still produced the stored row.
+func _resolve_name(
+			action_name:StringName,
+			source_row:InputAction,
+			share:bool,
+			filling:bool,
+			dirty:Dictionary[StringName, bool],
+			baseline_fill:bool ) -> void:
+	if baseline_fill:
+		_baseline_only[action_name] = true
+	elif _baseline_only.has( action_name ):
+		@warning_ignore("return_value_discarded")
+		_baseline_only.erase( action_name )
+
+	var rev:int = source_row._revision if source_row != null else 0
+	if not filling \
+	and _winner_action.has( action_name ) \
+	and _winner_action[action_name] == source_row \
+	and _winner_rev[action_name] == rev \
+	and _winner_share[action_name] == share:
+		return
+
+	if effective_map.resolve_action( action_name, source_row, share, filling ):
+		dirty[action_name] = true
+	_winner_action[action_name] = source_row
+	_winner_rev[action_name] = rev
+	_winner_share[action_name] = share
 
 
 # Callers of _rebuild have a live root, and this runs only for a patch.
 # A layer edit owns a few names. The other rows, including stock, stay where they are.
 func _compose_names(
-		names:Dictionary[StringName, bool],
-		dirty:Dictionary[StringName, bool] ) -> void:
+			names:Dictionary[StringName, bool],
+			dirty:Dictionary[StringName, bool] ) -> void:
+	_ensure_layers()
 	var baseline:CustomInputMap = CustomInputMap.engine_baseline()
 	for action_name:StringName in names:
-		var winner:CustomInputMap = _front_map( root, action_name )
+		# Layers are stored front first. The first map that owns the name wins.
+		var winner:CustomInputMap = null
+		for layer:CustomInputMap in _layers:
+			if layer.actions.has( action_name ):
+				winner = layer
+				break
+
 		var source:CustomInputMap = winner
 		var share:bool = false
+		var baseline_fill:bool = false
 		if winner == null and baseline.actions.has( action_name ):
 			source = baseline
 			share = true
+			baseline_fill = true
 
 		if source == null:
 			if effective_map.actions.has( action_name ):
 				@warning_ignore("return_value_discarded")
 				effective_map.actions.erase( action_name )
 				dirty[action_name] = true
+				_forget_name( action_name )
 			elif InputMap.has_action( action_name ):
 				dirty[action_name] = true
+				_forget_name( action_name )
 			continue
 
 		if winner != null:
 			# Stock and the startup engine map are the rows a later compose must not copy.
-			share = winner == DefaultInputMap or winner == CustomInputMap.engine_baseline()
+			share = winner == DefaultInputMap or winner == baseline
 
 		var source_row:InputAction = source.actions[action_name]
-		if effective_map.project_action( action_name, source_row, share ):
-			dirty[action_name] = true
+		_resolve_name( action_name, source_row, share, false, dirty, baseline_fill )
 
 
-# Children are visited before the parent, last child first, so the front write is the one that wins.
-func _front_map( record:Responder, action_name:StringName ) -> CustomInputMap:
-	var kids:Array[Responder] = record.children
-	for index:int in range( kids.size() - 1, -1, -1 ):
-		var found:CustomInputMap = _front_map( kids[index], action_name )
-		if found != null:
-			return found
-
-	if record.contributes_map() and record.input_map.actions.has( action_name ):
-		return record.input_map
-
-	return null
+# The name left the table. The next compose must not keep the old winner.
+func _forget_name( action_name:StringName ) -> void:
+	@warning_ignore_start("return_value_discarded")
+	_winner_action.erase( action_name )
+	_winner_rev.erase( action_name )
+	_winner_share.erase( action_name )
+	_baseline_only.erase( action_name )
+	@warning_ignore_restore("return_value_discarded")
 
 
 # An unchanged name is already on the engine. A name that left the table has to leave the engine with it.
@@ -452,15 +561,6 @@ func _write_dirty( dirty:Dictionary[StringName, bool] ) -> void:
 			effective_map.apply_action( action_name )
 		elif InputMap.has_action( action_name ):
 			InputMap.erase_action( action_name )
-
-
-# An inactive parent stays out of the table. An active child is still a layer of its own.
-func _collect_maps( record:Responder, out:Array[CustomInputMap] ) -> void:
-	if record.contributes_map():
-		out.append( record.input_map )
-
-	for child:Responder in record.children:
-		_collect_maps( child, out )
 
 #endregion Map
 

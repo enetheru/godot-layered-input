@@ -18,7 +18,7 @@ The autoload moves itself to the last child of the root. Among that parent's chi
 
 ## What the manager does
 
-The manager holds the layer tree and projects it onto the engine `InputMap`. Domain code decides when a layer exists. The manager records that decision.
+The manager holds the layer tree and resolves it onto the engine `InputMap`. Domain code decides when a layer exists. The manager records that decision.
 
 ### Delivery
 

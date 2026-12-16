@@ -420,10 +420,10 @@ func _on_host_action_edited( action_name:String, new_action:Dictionary ) -> void
 	var key:StringName = StringName( action_name )
 	var deadzone:float = new_action.get(
 			&"deadzone",
-			new_action.get( "deadzone", CustomInputMap.DEFAULT_DEADZONE ) )
+			new_action.get( &"deadzone", CustomInputMap.DEFAULT_DEADZONE ) )
 	var event_list:Array = new_action.get(
 			&"events",
-			new_action.get( "events", [] ) )
+			new_action.get( &"events", [] ) )
 	var wanted:Array[InputEvent] = []
 	for v:Variant in event_list:
 		var ev:InputEvent = v
@@ -917,7 +917,7 @@ func                        __Filters________________              ()->void:pass
 func _has_filters() -> bool:
 	return (
 			not filter_name_le.text.is_empty()
-			or event_listener_edit.get_event() != null
+			or is_instance_valid(event_listener_edit.get_event())
 	)
 
 
@@ -1179,11 +1179,11 @@ func _add_action_item(
 	# All action buttons share one column (engine layout).
 	if action_info.has_initial:
 		var deadzone_eq:bool = (
-				action_info.action_initial.get( "deadzone", null )
-				== action_info.action.get( "deadzone", null )
+				action_info.action_initial.get( &"deadzone", null )
+				== action_info.action.get( &"deadzone", null )
 		)
-		var initial_events:Array = action_info.action_initial.get( "events", [] )
-		var action_events:Array = action_info.action.get( "events", [] )
+		var initial_events:Array = action_info.action_initial.get( &"events", [] )
+		var action_events:Array = action_info.action.get( &"events", [] )
 		var events_eq:bool = _event_arrays_equal( initial_events, action_events )
 		var action_eq:bool = deadzone_eq and events_eq
 		action_item.set_meta( &"__action_initial", action_info.action_initial )

@@ -22,8 +22,11 @@ func                        ________PROPERTIES_______              ()->void:pass
 
 ## [member InputMapEditorSettings.HostMode] value for this session.
 var kind:int = -1
+
 var panel:InputMapEditor = null
+
 var dock:EditorDock = null
+
 var inspector_plugin:InspectorPlugin = null
 
 
@@ -56,13 +59,12 @@ static func attach(
 			plugin:EditorPlugin,
 			desired_kind:int,
 			editor_panel:InputMapEditor ) -> HostSession:
+	assert( is_instance_valid(editor_panel),
+			"HostSession.attach: invalid editor_panel" )
 	var session:HostSession = HostSession.new()
 	session.kind = desired_kind
 	match desired_kind:
 		InputMapEditorSettings.HostMode.MAIN_SCREEN:
-			assert(
-					editor_panel != null,
-					"HostSession.attach: main screen needs panel" )
 			session.panel = editor_panel
 			var main_screen:VBoxContainer = (
 					EditorInterface.get_editor_main_screen() )
@@ -72,18 +74,14 @@ static func attach(
 			editor_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			editor_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			editor_panel.visible = false
+
 		InputMapEditorSettings.HostMode.INSPECTOR:
-			assert(
-					editor_panel == null,
-					"HostSession.attach: inspector has no primary panel" )
 			var insp_plugin:InspectorPlugin = InspectorPlugin.new()
 			insp_plugin.setup( plugin )
 			session.inspector_plugin = insp_plugin
 			plugin.add_inspector_plugin( session.inspector_plugin )
-		_:
-			assert(
-					editor_panel != null,
-					"HostSession.attach: dock needs panel" )
+
+		InputMapEditorSettings.HostMode.DOCK, _:
 			session.panel = editor_panel
 			session.kind = InputMapEditorSettings.HostMode.DOCK
 			var d:EditorDock = EditorDock.new()
@@ -119,6 +117,7 @@ func detach( plugin:EditorPlugin ) -> void:
 			dock.remove_child( panel )
 		dock.queue_free()
 		dock = null
+
 	if is_instance_valid( panel ):
 		var parent:Node = panel.get_parent()
 		if parent != null:

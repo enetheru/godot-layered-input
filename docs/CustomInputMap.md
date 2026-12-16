@@ -2,7 +2,7 @@
 
 A [[Responder]] holds one of these while it is active. [[InputManager]] merges the active maps and writes the result onto Godot's `InputMap`. Each row is an [[InputAction]], or a name reserved ahead of one. [[EditorPlugin]] is the panel that writes the `.tres`. This page is the resource the game merges.
 
-The layer branch is the source, and the engine map is the projection. The maps that reach the engine are the ones active responders contribute. The autoload's root responder contributes `settings/default_input_map.tres`, and that asset is one of these maps.
+The layer branch is the source, and the engine map is what those layers resolve to. The maps that reach the engine are the ones active responders contribute. The autoload's root responder contributes `settings/default_input_map.tres`, and that asset is one of these maps.
 
 ## Names and rows
 
@@ -28,7 +28,7 @@ A new name at the default deadzone, ahead of any events, stores `null` and retur
 
 `merge` folds another map in place. The same name is replaced wholesale when `overwrite` is true, which is the default, so a caller who merges back-to-front lets the incoming layer win. When `overwrite` is false, a name already stored stays, and the incoming row is left unread. `refresh` recopies the dictionary for the inspector. The duplicated events are kept while the source action still holds those same event objects. `duplicate_map` copies the incoming map, so each layer keeps its own action.
 
-The tree keeps one table. `project_action` writes a single name into it. A stock map or the startup engine map shares its event objects. A gameplay map uses the cached duplicates. An existing row with the same deadzone and the same event objects stays, so the compose does not allocate that row again.
+The tree keeps one table. `resolve_action` writes a single name into it. A stock map or the startup engine map shares its event objects. A gameplay map uses the cached duplicates. An existing row with the same deadzone and the same event objects stays, so the compose does not allocate that row again.
 
 ### Engine
 

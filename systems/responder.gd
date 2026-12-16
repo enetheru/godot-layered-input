@@ -82,16 +82,30 @@ func set_input_map( value:CustomInputMap ) -> void:
 	if input_map == value:
 		return
 
-	var was_contributing:bool = contributes_map()
+	# touched names, dict handles de-duplication automatically
 	var names:Dictionary[StringName, bool] = {}
+
+	var was_contributing:bool = is_instance_valid(input_map) and active
 	if was_contributing:
-		_append_map_names( input_map, names )
+		# append map names to patch_list
+		for action_name:StringName in input_map.actions:
+			names[action_name] = true
 
+	# Assign the input map
 	input_map = value
-	if contributes_map():
-		_append_map_names( input_map, names )
 
-	if (was_contributing or contributes_map()) and _tree != null:
+	var is_contributing:bool = is_instance_valid(input_map) and active
+	if is_contributing:
+		# append map names to patch_list
+		for action_name:StringName in input_map.actions:
+			names[action_name] = true
+
+	# The contributing set changed, and the old map can free its actions.
+	if (was_contributing or is_contributing) and is_instance_valid(_tree):
+		_tree.layers_dirty = true
+		if was_contributing:
+			CustomInputMap.sweep_cached_events()
+
 		_tree.request_patch( names )
 
 
@@ -102,16 +116,29 @@ func set_active( value:bool ) -> void:
 	if active == value:
 		return
 
-	var was_contributing:bool = contributes_map()
-	active = value
-	if active and _tree != null:
-		_tree.rebuild_record( self )
-	elif _tree != null:
-		_erase_filled_walks()
+	var has_map:bool = is_instance_valid(input_map)
+	var was_contributing:bool = has_map and active
 
-	if (was_contributing or contributes_map()) and _tree != null:
+	# Assign Value
+	active = value
+
+	# no additional work to do if the tree is invalid.
+	if not is_instance_valid(_tree):
+		return
+
+	if active:
+		_tree.rebuild_record( self )
+
+	_erase_filled_walks()
+
+	if was_contributing or (has_map and active):
+		# collect names to patch
 		var names:Dictionary[StringName, bool] = {}
-		_append_map_names( input_map, names )
+		for action_name:StringName in input_map.actions:
+			names[action_name] = true
+
+		# Contribution changed. The next compose collects the layer list.
+		_tree.layers_dirty = true
 		_tree.request_patch( names )
 
 
@@ -159,17 +186,24 @@ func set_unhandled_input( value:Callable ) -> void:
 	_write_callback( &"_unhandled_input", was_filled, now_filled, value )
 
 
+## True when [member active] is set and [member input_map] is set.
+func contributes_map() -> bool:
+	return is_instance_valid(input_map) and active
+
+
 # A filled slot that stays filled keeps its place. The pass reads the cached callable, so the new one replaces it.
 # An empty record is unlinked from that walk. Callers still write [member _callbacks] here when the tree is missing.
 func _write_callback( slot:StringName, was_filled:bool, now_filled:bool, value:Callable ) -> void:
 	_callbacks[slot] = value
-	if _tree == null:
+	if not is_instance_valid(_tree):
 		return
+
 	if was_filled != now_filled:
 		_retarget_walk( slot, now_filled )
 		return
+
 	if was_filled:
-		_tree._replace_call( self, slot, value )
+		_tree.replace_call( self, slot, value )
 
 
 # A filled slot is an insertion. An emptied slot is one record leaving that walk.
@@ -179,34 +213,25 @@ func _retarget_walk( slot:StringName, now_filled:bool ) -> void:
 		# One filled callback. The insertion case of rebuilding the walks.
 		var slots:Array[StringName] = []
 		slots.append( slot )
-		_tree._rebuild_walks( slots )
+		_tree.rebuild_walks( slots )
 		return
 
-	_tree._erase_from_walk( self, slot )
+	_tree.erase_from_walk( self, slot )
 
 
 # The record stays linked. Each filled slot loses this one member.
 func _erase_filled_walks() -> void:
 	if _input.is_valid():
-		_tree._erase_from_walk( self, &"_input" )
+		_tree.erase_from_walk( self, &"_input" )
+
 	if _shortcut_input.is_valid():
-		_tree._erase_from_walk( self, &"_shortcut_input" )
+		_tree.erase_from_walk( self, &"_shortcut_input" )
+
 	if _unhandled_key_input.is_valid():
-		_tree._erase_from_walk( self, &"_unhandled_key_input" )
+		_tree.erase_from_walk( self, &"_unhandled_key_input" )
+
 	if _unhandled_input.is_valid():
-		_tree._erase_from_walk( self, &"_unhandled_input" )
-
-
-# Names inside one map are already unique. The dictionary dedups a name shared by two maps.
-# Callers pass a map from a contributing record.
-func _append_map_names( map:CustomInputMap, into:Dictionary[StringName, bool] ) -> void:
-	for action_name:StringName in map.actions:
-		into[action_name] = true
-
-
-## True when [member active] is set and [member input_map] is set.
-func contributes_map() -> bool:
-	return active and input_map != null
+		_tree.erase_from_walk( self, &"_unhandled_input" )
 
 
 #region Children
@@ -220,56 +245,55 @@ func                        __Children_______________              ()->void:pass
 
 ## Appends [param record] as the last child.
 func add_responder( record:Responder ) -> void:
-	if not is_instance_valid( record ) or not record is Responder:
-		push_warning( "Responder.add_responder: record is missing or uses another script" )
-		return
-	if record == self:
-		push_warning( "Responder.add_responder: record is this responder" )
-		return
-	if record.parent == self:
-		return
-	if record.parent != null:
-		push_warning( "Responder.add_responder: record already has a parent" )
-		return
-	if record._tree != null:
-		push_warning( "Responder.add_responder: record is held by a tree" )
+	assert( is_instance_valid( record ), "invalid Responder")
+	assert( record == self, "cannot add Responder to itself")
+	assert( record.parent == null, "Responder already has a parent")
+	assert( record._tree == null, "Responder is in a tree")
+	if record.parent == self: # no work to do.
 		return
 
 	record.parent = self
 	children.append( record )
-	if _tree == null:
+
+	if not is_instance_valid(_tree):
 		return
 
 	var slots:Array[StringName] = []
 	var names:Dictionary[StringName, bool] = {}
 	_bind_tree( record, _tree, slots, names )
-	if not slots.is_empty():
-		_tree._rebuild_walks( slots )
 
+	if not slots.is_empty():
+		_tree.rebuild_walks( slots )
+
+	# The child list changed. The next compose collects the layer list.
+	_tree.layers_dirty = true
 	_tree.request_patch( names )
 
 
 ## Detaches [param record] when this responder is its parent. The caller keeps the record.
 func remove_responder( record:Responder ) -> void:
-	if not is_instance_valid( record ) or not record is Responder:
-		return
-	if record.parent != self:
-		return
+	assert( is_instance_valid( record ), "invalid Responder")
+	assert( record.parent == self, "Responder already has a parent")
 
-	var owner:ResponderTree = _tree
 	record.parent = null
 	children.erase( record )
 
 	var slots:Array[StringName] = []
 	var names:Dictionary[StringName, bool] = {}
 	_unbind_tree( record, slots, names )
-	if owner == null:
+
+	if not is_instance_valid(_tree):
 		return
 
 	if not slots.is_empty():
-		owner._drop_unlinked( slots )
+		_tree.drop_unlinked( slots )
 
-	owner.request_patch( names )
+	# The child list changed. A contributing map may have freed its actions.
+	_tree.layers_dirty = true
+	if not names.is_empty():
+		CustomInputMap.sweep_cached_events()
+
+	_tree.request_patch( names )
 
 
 ## Detaches and returns the last child. Returns null when [member children] is empty.
@@ -283,10 +307,10 @@ func pop_responder() -> Responder:
 
 
 func _bind_tree(
-		record:Responder,
-		tree:ResponderTree,
-		slots:Array[StringName],
-		names:Dictionary[StringName, bool] ) -> void:
+			record:Responder,
+			tree:ResponderTree,
+			slots:Array[StringName],
+			names:Dictionary[StringName, bool] ) -> void:
 	record._tree = tree
 	record._note_membership( slots, names )
 	for child:Responder in record.children:
@@ -294,9 +318,9 @@ func _bind_tree(
 
 
 func _unbind_tree(
-		record:Responder,
-		slots:Array[StringName],
-		names:Dictionary[StringName, bool] ) -> void:
+			record:Responder,
+			slots:Array[StringName],
+			names:Dictionary[StringName, bool] ) -> void:
 	record._note_membership( slots, names )
 	record._tree = null
 	for child:Responder in record.children:
@@ -304,15 +328,21 @@ func _unbind_tree(
 
 
 # Active filled slots, and the names a contributing map owns.
-func _note_membership( slots:Array[StringName], names:Dictionary[StringName, bool] ) -> void:
-	if active:
-		_note_slot( slots, &"_input", _input )
-		_note_slot( slots, &"_shortcut_input", _shortcut_input )
-		_note_slot( slots, &"_unhandled_key_input", _unhandled_key_input )
-		_note_slot( slots, &"_unhandled_input", _unhandled_input )
+func _note_membership(
+			slots:Array[StringName],
+			names:Dictionary[StringName, bool] ) -> void:
+	if not active:
+		return
 
-	if contributes_map():
-		_append_map_names( input_map, names )
+	_note_slot( slots, &"_input", _input )
+	_note_slot( slots, &"_shortcut_input", _shortcut_input )
+	_note_slot( slots, &"_unhandled_key_input", _unhandled_key_input )
+	_note_slot( slots, &"_unhandled_input", _unhandled_input )
+
+	# append map names
+	if is_instance_valid(input_map):
+		for action_name:StringName in input_map.actions:
+			names[action_name] = true
 
 
 func _note_slot( slots:Array[StringName], slot:StringName, callback:Callable ) -> void:

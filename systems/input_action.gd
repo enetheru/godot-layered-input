@@ -42,6 +42,7 @@ var _deadzone:float = DEFAULT_DEADZONE
 		if is_equal_approx( _deadzone, value ):
 			return
 		_deadzone = value
+		_revision += 1
 		emit_changed()
 
 ## Binding list for this action. Setter covers wholesale Inspector replace.
@@ -50,7 +51,11 @@ var _deadzone:float = DEFAULT_DEADZONE
 @export var events:Array[InputEvent] = []:
 	set( value ):
 		events = value
+		_revision += 1
 		emit_changed()
+
+# Compose skips a stored row while this still matches the last resolve.
+var _revision:int = 0
 
 
 #      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
