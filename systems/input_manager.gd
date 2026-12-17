@@ -176,6 +176,12 @@ func _unhandled_input( event:InputEvent ) -> void:
 #         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
 func                        _________METHODS_________              ()->void:pass
 
+## True while a held event is inside its replay [method Viewport.push_input].
+## That call finishes before this returns false.
+func is_action_delayed() -> bool:
+	return is_instance_valid(tree) and tree.delivering
+
+
 ## Append [param record] under the link root.
 func add_responder( record:Responder ) -> void:
 	assert(is_instance_valid(tree), "missing ResponderTree")
