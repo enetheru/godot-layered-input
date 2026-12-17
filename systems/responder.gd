@@ -144,8 +144,8 @@ func set_active( value:bool ) -> void:
 
 	if active:
 		_tree.rebuild_record( self )
-
-	_erase_filled_walks()
+	else:
+		_erase_filled_walks()
 
 	if was_contributing or (has_map and active):
 		# collect names to patch
@@ -267,7 +267,8 @@ func add_responder( record:Responder ) -> void:
 	assert( record != self, "cannot add Responder to itself")
 	assert( record.parent == null, "Responder already has a parent")
 	assert( record._tree == null, "Responder is in a tree")
-	if record.parent == self: # no work to do.
+	# Release builds drop the asserts. A record that already has a parent stays there.
+	if record.parent != null or record._tree != null:
 		return
 
 	var linked:bool = is_instance_valid( _tree )

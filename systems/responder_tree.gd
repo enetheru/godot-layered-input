@@ -806,9 +806,8 @@ func holds_input() -> bool:
 ## Suspends until the rebuild that was in progress when this call started has been written.
 ## A tree edit that was already waiting ahead of this event keeps the event for the next rebuild.
 func wait_input() -> void:
-	while holds_input():
+	while _rebuild_lock_held or _rebuild_scheduled or _rebuilding:
 		await _release
-
 		if not _rebuild_scheduled:
 			return
 
@@ -820,7 +819,9 @@ func dispatch( slot:StringName, viewport:Viewport, event:InputEvent ) -> void:
 		await wait_input()
 
 	# Copied at the start. A handler may edit the tree, and this event still calls the callables that were in front.
-	var calls:Array[Callable] = _calls[slot].duplicate()
+	# The dictionary value is an untyped Array. Assigning duplicate() into Array[Callable] throws.
+	var calls:Array[Callable] = []
+	calls.assign( _calls[slot] )
 	for cb:Callable in calls:
 		if not cb.is_valid():
 			continue
