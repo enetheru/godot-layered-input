@@ -162,6 +162,9 @@ signal input_map_changed( effective:CustomInputMap )
 ## Emitted when a queued rebuild has settled and no follow-up is waiting.
 signal rebuild_finished
 
+## Emitted when a walk's membership changes, or the rebuild hold opens or closes.
+signal passes_changed
+
 # Resumes events and tree edits in the order they started waiting.
 # Emitted on the main thread after the engine write. Emit returns when that drain has stopped.
 signal _release
@@ -220,6 +223,7 @@ func rebuild_walks( slots:Dictionary[StringName,bool] ) -> void:
 		_calls[slot].clear()
 
 	_collect_walks( root, slots )
+	passes_changed.emit()
 
 
 ## Turning a record on puts it back in every filled walk.
@@ -256,6 +260,8 @@ func drop_unlinked( slots:Dictionary[StringName, bool] ) -> void:
 			if calls.resize( write ) != OK:
 				push_error( "ResponderTree.drop_unlinked: call resize failed" )
 
+	passes_changed.emit()
+
 
 ## set_active(false) and a cleared slot drop one record. Other members stay.
 func erase_from_walk( record:Responder, slot:StringName ) -> void:
@@ -266,6 +272,7 @@ func erase_from_walk( record:Responder, slot:StringName ) -> void:
 
 	walk.remove_at( index )
 	_calls[slot].remove_at( index )
+	passes_changed.emit()
 
 
 ## The record keeps its place. A rebind writes the callable the next pass will copy.
@@ -339,6 +346,8 @@ func until_rebuilt() -> void:
 # The kick stays deferred so a flag cleared before idle still cancels. The pool task is the heavy compose.
 func _schedule_rebuild() -> void:
 	_rebuild_scheduled = true
+	passes_changed.emit()
+
 	if _rebuilding or _kick_queued:
 		return
 
@@ -398,6 +407,7 @@ func _rebuild_checked() -> bool:
 	if not _rebuilding:
 		_drop_rebuild_lock()
 		_release.emit()
+		passes_changed.emit()
 	return false
 
 
@@ -454,6 +464,7 @@ func _drop_queue() -> void:
 	_drop_rebuild_lock()
 
 	_release.emit()
+	passes_changed.emit()
 	rebuild_finished.emit()
 
 #endregion Rebuild
@@ -543,8 +554,11 @@ func _finish_after_write() -> void:
 			_kick_queued = true
 
 			_rebuild_checked.call_deferred()
+
+		passes_changed.emit()
 		return
 
+	passes_changed.emit()
 	rebuild_finished.emit()
 
 #endregion Run

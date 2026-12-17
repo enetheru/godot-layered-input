@@ -22,7 +22,6 @@ const Responder = preload( "responder.gd" )
 ## Stock root layer ([code]default_input_map.tres[/code] beside this script).
 const DEFAULT_INPUT_MAP_UID:StringName = &"uid://6hh6cxvfe0kf"
 
-
 # ██████  ██████   ██████  ██████  ███████ ██████  ████████ ██ ███████ ███████ #
 # ██   ██ ██   ██ ██    ██ ██   ██ ██      ██   ██    ██    ██ ██      ██      #
 # ██████  ██████  ██    ██ ██████  █████   ██████     ██    ██ █████   ███████ #
@@ -75,6 +74,20 @@ func _on_parent_child_order_changed() -> void:
 			parent.move_child( self, -1 )
 
 
+## Turns a viewport callback on while its walk has a record.
+## The input callback also stays on while another walk has a record, or a rebuild is open.
+func _on_passes_changed() -> void:
+	set_process_input(
+			not tree.input_walk.is_empty()
+			or not tree.shortcut_input_walk.is_empty()
+			or not tree.unhandled_key_input_walk.is_empty()
+			or not tree.unhandled_input_walk.is_empty()
+			or tree.holds_input() )
+	set_process_shortcut_input( not tree.shortcut_input_walk.is_empty() )
+	set_process_unhandled_key_input( not tree.unhandled_key_input_walk.is_empty() )
+	set_process_unhandled_input( not tree.unhandled_input_walk.is_empty() )
+
+
 #      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
 #     ██    ██ ██    ██ ██      ██   ██ ██   ██ ██ ██   ██ ██      ██          #
 #     ██    ██ ██    ██ █████   ██████  ██████  ██ ██   ██ █████   ███████     #
@@ -97,15 +110,13 @@ func _enter_tree() -> void:
 	var _map_hook:int = tree.input_map_changed.connect( input_map_changed.emit )
 	# A finished tree rebuild is a finished manager rebuild.
 	var _done_hook:int = tree.rebuild_finished.connect( rebuild_finished.emit )
+	var _pass_hook:int = tree.passes_changed.connect( _on_passes_changed )
 
 	# Cache the viewport
 	viewport = get_viewport()
 
-	# TODO: An opportunity for saving some cycles only activate when a responder needs it.
-	set_process_input( true )
-	set_process_shortcut_input( true )
-	set_process_unhandled_key_input( true )
-	set_process_unhandled_input( true )
+	# ResponderTree._init queued the rebuild before this connection existed.
+	_on_passes_changed()
 
 
 func _exit_tree() -> void:
@@ -113,6 +124,11 @@ func _exit_tree() -> void:
 	if is_instance_valid( parent ) \
 	and parent.child_order_changed.is_connected( _on_parent_child_order_changed ):
 		parent.child_order_changed.disconnect( _on_parent_child_order_changed )
+
+	if is_instance_valid( tree ) \
+	and tree.passes_changed.is_connected( _on_passes_changed ):
+		tree.passes_changed.disconnect( _on_passes_changed )
+
 	tree = null
 	clear_default_input_map_cache()
 
