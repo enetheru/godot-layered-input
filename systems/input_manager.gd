@@ -120,24 +120,52 @@ func _exit_tree() -> void:
 func _input( event:InputEvent ) -> void:
 	assert( is_instance_valid(tree), "missing ResponderTree" )
 	assert( is_instance_valid(viewport), "missing Viewport" )
+	if tree.holds_input() and not tree.delivering:
+		# This pass runs first.
+		# Marking handled stops the viewport, which does not await this function.
+		viewport.set_input_as_handled()
+		await tree.wait_input()
+
+		# A responder may queue another rebuild during the replay.
+		# That pass must not wait again.
+		tree.delivering = true
+		viewport.push_input( event, true )
+		tree.delivering = false
+		return
+
+	# The viewport does not await this callback.
+	# A sync listener finishes before the call returns.
+	@warning_ignore("missing_await")
 	tree.dispatch( &"_input", viewport, event )
 
 
 func _shortcut_input( event:InputEvent ) -> void:
 	assert( is_instance_valid(tree), "missing ResponderTree" )
 	assert( is_instance_valid(viewport), "missing Viewport" )
+
+	# No hold here.
+	# _input marks the event handled, so this pass does not run until the replay.
+	@warning_ignore("missing_await")
 	tree.dispatch( &"_shortcut_input", viewport, event )
 
 
 func _unhandled_key_input( event:InputEvent ) -> void:
 	assert( is_instance_valid(tree), "missing ResponderTree" )
 	assert( is_instance_valid(viewport), "missing Viewport" )
+
+	# No hold here.
+	# _input marks the event handled, so this pass does not run until the replay.
+	@warning_ignore("missing_await")
 	tree.dispatch( &"_unhandled_key_input", viewport, event )
 
 
 func _unhandled_input( event:InputEvent ) -> void:
 	assert( is_instance_valid(tree), "missing ResponderTree" )
 	assert( is_instance_valid(viewport), "missing Viewport" )
+
+	# No hold here.
+	# _input marks the event handled, so this pass does not run until the replay.
+	@warning_ignore("missing_await")
 	tree.dispatch( &"_unhandled_input", viewport, event )
 
 
@@ -151,12 +179,18 @@ func                        _________METHODS_________              ()->void:pass
 ## Append [param record] under the link root.
 func add_responder( record:Responder ) -> void:
 	assert(is_instance_valid(tree), "missing ResponderTree")
+	# Finishes before return unless a rebuild holds the lock.
+	# Then the change waits inside the call.
+	@warning_ignore("missing_await")
 	tree.root.add_responder( record )
 
 
 ## Detach [param record] from the link tree.
 func remove_responder( record:Responder ) -> void:
 	assert(is_instance_valid(tree), "missing ResponderTree")
+	# Finishes before return unless a rebuild holds the lock.
+	# Then the change waits inside the call.
+	@warning_ignore("missing_await")
 	tree.remove_responder( record )
 
 

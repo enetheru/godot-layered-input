@@ -87,6 +87,10 @@ func set_input_map( value:CustomInputMap ) -> void:
 	if input_map == value:
 		return
 
+	var linked:bool = is_instance_valid( _tree )
+	if linked:
+		await _tree.wait_change()
+
 	# touched names, dict handles de-duplication automatically
 	var names:Dictionary[StringName, bool] = {}
 
@@ -113,6 +117,9 @@ func set_input_map( value:CustomInputMap ) -> void:
 
 		_tree.request_patch( names )
 
+	if linked:
+		_tree.release_change()
+
 
 ## Writes the process flag when [param value] differs from the current flag.
 ## Turning the record on rebuilds each filled walk. Turning it off erases the record from those walks.
@@ -121,6 +128,10 @@ func set_active( value:bool ) -> void:
 	if active == value:
 		return
 
+	var linked:bool = is_instance_valid( _tree )
+	if linked:
+		await _tree.wait_change()
+
 	var has_map:bool = is_instance_valid(input_map)
 	var was_contributing:bool = has_map and active
 
@@ -128,7 +139,7 @@ func set_active( value:bool ) -> void:
 	active = value
 
 	# no additional work to do if the tree is invalid.
-	if not is_instance_valid(_tree):
+	if not linked:
 		return
 
 	if active:
@@ -145,6 +156,8 @@ func set_active( value:bool ) -> void:
 		# Contribution changed. The next compose collects the layer list.
 		_tree.layers_dirty = true
 		_tree.request_patch( names )
+
+	_tree.release_change()
 
 
 ## Writes [param value]. Gaining the input callable rebuilds that walk. Losing it erases this record.
@@ -257,10 +270,14 @@ func add_responder( record:Responder ) -> void:
 	if record.parent == self: # no work to do.
 		return
 
+	var linked:bool = is_instance_valid( _tree )
+	if linked:
+		await _tree.wait_change()
+
 	record.parent = self
 	children.append( record )
 
-	if not is_instance_valid(_tree):
+	if not linked:
 		return
 
 	var slots:Dictionary[StringName, bool] = {}
@@ -274,11 +291,17 @@ func add_responder( record:Responder ) -> void:
 	_tree.layers_dirty = true
 	_tree.request_patch( names )
 
+	_tree.release_change()
+
 
 ## Detaches [param record] when this responder is its parent. The caller keeps the record.
 func remove_responder( record:Responder ) -> void:
 	assert( is_instance_valid( record ), "invalid Responder")
 	assert( record.parent == self, "Responder already has a parent")
+
+	var linked:bool = is_instance_valid( _tree )
+	if linked:
+		await _tree.wait_change()
 
 	record.parent = null
 	children.erase( record )
@@ -287,7 +310,7 @@ func remove_responder( record:Responder ) -> void:
 	var names:Dictionary[StringName, bool] = {}
 	record._unbind_tree( slots, names )
 
-	if not is_instance_valid(_tree):
+	if not linked:
 		return
 
 	if not slots.is_empty():
@@ -300,6 +323,8 @@ func remove_responder( record:Responder ) -> void:
 
 	_tree.request_patch( names )
 
+	_tree.release_change()
+
 
 ## Detaches and returns the last child. Returns null when [member children] is empty.
 func pop_responder() -> Responder:
@@ -307,7 +332,7 @@ func pop_responder() -> Responder:
 		return null
 
 	var record:Responder = children[-1]
-	remove_responder( record )
+	await remove_responder( record )
 	return record
 
 

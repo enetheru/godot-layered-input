@@ -39,8 +39,12 @@ const _RebuildRootGone:String = "The root is gone."
 # ██      ██   ██  ██████  ██      ███████ ██   ██    ██    ██ ███████ ███████ #
 func                        ________PROPERTIES_______              ()->void:pass
 
+# >==================================[ Tree ]==================================<
+
 ## Root responder. The tree holds it, and its parent stays empty.
 var root:Responder = Responder.new()
+
+# >==============================[ Input passes ]==============================<
 
 ## Front-to-back responders for [code]_input[/code].
 var input_walk:Array[Responder] = []
@@ -75,26 +79,18 @@ var _calls:Dictionary[StringName, Array] = {
 	&"_unhandled_input": _unhandled_input_calls,
 }
 
-## Table composed from contributing maps, front first.
-var effective_map:CustomInputMap
-
-# A second request in the same idle waits on this, so the engine sees one table.
-var _rebuild_scheduled:bool = false
-
-# Held across the engine write and the map signal, so an edit from that signal becomes a follow-up.
-var _rebuilding:bool = false
-
-# The queued compose rewrites every name. A patch leaves this clear.
-var _full:bool = false
-
-# Names a layer edit owns, kept until idle so that compose can skip the stock map.
-var _patch_names:Dictionary[StringName, bool] = {}
+# >=================================[ Layers ]=================================<
 
 # Contributing maps, front first. Collected again after a record joins, leaves, or starts or stops contributing.
 var _layers:Array[CustomInputMap] = []
 
 # The next compose collects _layers. A contributor change sets this.
 var layers_dirty:bool = true
+
+# >=============================[ Resolve memory ]=============================<
+
+## Table composed from contributing maps, front first.
+var effective_map:CustomInputMap
 
 # Action that won each name on the last resolve.
 var _winner_action:Dictionary[StringName, InputAction] = {}
@@ -111,6 +107,47 @@ var _baseline_seen:CustomInputMap
 # Names filled from the baseline because no layer wrote them.
 var _baseline_only:Dictionary[StringName, bool] = {}
 
+# >=============================[ Rebuild queue ]==============================<
+
+# A second request in the same idle waits on this, so the engine sees one table.
+var _rebuild_scheduled:bool = false
+
+# Held across the engine write and the map signal, so an edit from that signal becomes a follow-up.
+var _rebuilding:bool = false
+
+# The deferred kick is already posted. A second schedule waits for that kick.
+var _kick_queued:bool = false
+
+# The queued compose rewrites every name. A patch leaves this clear.
+var _full:bool = false
+
+# Names a layer edit owns, kept until idle so that compose can skip the stock map.
+var _patch_names:Dictionary[StringName, bool] = {}
+
+# >==============================[ Rebuild lock ]==============================<
+
+# Held on the main thread from the start of a rebuild until the engine write returns.
+var _change_lock:Mutex = Mutex.new()
+
+# True while this thread holds [member _change_lock] for a rebuild. A recursive try_lock would otherwise succeed.
+var _rebuild_lock_held:bool = false
+
+# >=============================[ Worker handoff ]=============================<
+
+# Pool task for the compose that is running. -1 when the pool is not holding one.
+var _task_id:int = -1
+
+# Dirty names from the worker. The main thread writes them before the lock opens.
+var _worker_dirty:Dictionary[StringName, bool] = {}
+
+# Names left for the main thread to drop from InputMap. The worker must not query InputMap.
+var _engine_absent:Dictionary[StringName, bool] = {}
+
+# >=============================[ Event delivery ]=============================<
+
+# True while a released event is inside push_input. That pass must not wait again.
+var delivering:bool = false
+
 
 #            ███████ ██  ██████  ███    ██  █████  ██      ███████             #
 #            ██      ██ ██       ████   ██ ██   ██ ██      ██                  #
@@ -124,6 +161,10 @@ signal input_map_changed( effective:CustomInputMap )
 
 ## Emitted when a queued rebuild has settled and no follow-up is waiting.
 signal rebuild_finished
+
+# Resumes events and tree edits in the order they started waiting.
+# Emitted on the main thread after the engine write. Emit returns when that drain has stopped.
+signal _release
 
 
 #      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
@@ -158,7 +199,7 @@ func remove_responder( record:Responder ) -> void:
 		push_warning( "ResponderTree.remove_responder: record is not in a tree" )
 		return
 
-	record.parent.remove_responder( record )
+	await record.parent.remove_responder( record )
 
 
 #region Walks
@@ -253,21 +294,22 @@ func _collect_walks( record:Responder, slots:Dictionary[StringName,bool] ) -> vo
 #endregion Walks
 
 
-#region Map
-#MARK: Map
-func                        __Map____________________              ()->void:pass
-# │ __  __
-# │|  \/  |__ _ _ __
-# │| |\/| / _` | '_ \
-# │|_|  |_\__,_| .__/
-# ╰────────────|_|────
+#region Rebuild
+#MARK: Rebuild
+func                        __Rebuild________________              ()->void:pass
+# │ ___     _         _ _    _
+# │| _ \___| |__ _  _(_) |__| |
+# │|   / -_) '_ \ || | | / _` |
+# │|_|_\___|_.__/\_,_|_|_\__,_|
+# ╰─────────────────────────────
+
+
 
 ## Queues one deferred rebuild of the whole table. Further requests wait for that rebuild to finish.
 func request_rebuild() -> void:
 	_full = true
 	if not _rebuild_scheduled:
 		_schedule_rebuild()
-
 
 ## Queues one deferred rewrite of the keys in [param names].
 ## A full rebuild already queued covers those names.
@@ -286,20 +328,21 @@ func request_patch( names:Dictionary[StringName, bool] ) -> void:
 	if added or not _rebuild_scheduled:
 		_schedule_rebuild()
 
-
 ## Suspends until [signal rebuild_finished] while a rebuild is queued or running.
 func until_rebuilt() -> void:
 	while _rebuild_scheduled or _rebuilding:
 		await rebuild_finished
 
-
 # Callers return when _rebuild_scheduled is already set, so this is entered once per queued compose.
 # Do not defer while _rebuilding. The running compose defers the one follow-up.
 # A defer here as well would line up a second rebuild.
+# The kick stays deferred so a flag cleared before idle still cancels. The pool task is the heavy compose.
 func _schedule_rebuild() -> void:
 	_rebuild_scheduled = true
-	if _rebuilding:
+	if _rebuilding or _kick_queued:
 		return
+
+	_kick_queued = true
 
 	_rebuild_checked.call_deferred()
 
@@ -318,28 +361,53 @@ func _can_rebuild() -> String:
 	return ""
 
 
-# Idle entry. A freed root drops the queue and wakes until_rebuilt. Any other reason leaves the queue alone.
+# Idle entry. A freed root drops the queue and wakes until_rebuilt.
+# A consumed queue releases held events. An empty reason posts the live compose.
 func _rebuild_checked() -> bool:
+	_kick_queued = false
 	var reason:String = _can_rebuild()
 	if reason.is_empty():
-		_rebuild( false )
+		# Taken here, not when the rebuild is queued, so later edits in this frame join this compose.
+		_hold_rebuild_lock()
+		var full:bool = _full
+		var pending:Dictionary[StringName, bool] = {}
+		if not full:
+			for action_name:StringName in _patch_names:
+				pending[action_name] = true
+
+		_full = false
+		_patch_names.clear()
+		_rebuild_scheduled = false
+		_rebuilding = true
+		if effective_map == null:
+			effective_map = CustomInputMap.new()
+			full = true
+
+		_task_id = WorkerThreadPool.add_task(
+				_compose_locked.bind( full, pending ), true, "Rebuild InputMap" )
+		if _task_id < 0:
+			_compose_locked( full, pending )
+			_apply_worker()
 		return true
 
-	if reason != _RebuildRootGone:
+	if reason == _RebuildRootGone:
+		_drop_queue()
 		return false
 
-	_rebuild_scheduled = false
-	_full = false
-	_patch_names.clear()
-	rebuild_finished.emit()
+	# The queue was consumed. Release the hold taken when it was scheduled.
+	if not _rebuilding:
+		_drop_rebuild_lock()
+		_release.emit()
 	return false
 
 
 # Precondition: root is live and no compose is in progress.
-# A direct call composes every name. _rebuild_checked passes false.
+# A direct call composes every name on the caller. The scheduled path does not use this.
 func _rebuild( force_full:bool = true ) -> void:
 	assert( not _rebuilding, "ResponderTree._rebuild: compose is in progress" )
 	assert( is_instance_valid( root ), "ResponderTree._rebuild: root is gone" )
+
+	_hold_rebuild_lock()
 
 	# The queue flags are cleared before the walk, so this compose keeps its scope in locals.
 	var full:bool = force_full or _full
@@ -371,13 +439,125 @@ func _rebuild( force_full:bool = true ) -> void:
 	# A request from them is deferred once, and a quiet compose wakes until_rebuilt.
 	_write_dirty( dirty )
 	input_map_changed.emit( effective_map )
+	_finish_after_write()
+
+
+func _drop_queue() -> void:
+	_rebuild_scheduled = false
+	_kick_queued = false
 	_rebuilding = false
+	_task_id = -1
+	_full = false
+	_patch_names.clear()
+	_worker_dirty.clear()
+	_engine_absent.clear()
+	_drop_rebuild_lock()
+
+	_release.emit()
+	rebuild_finished.emit()
+
+#endregion Rebuild
+
+
+#region Lock
+#MARK: Lock
+func                        __Lock___________________              ()->void:pass
+# │ _            _
+# │| |   ___  __| |__
+# │| |__/ _ \/ _| / /
+# │|____\___/\__|_\_\
+# ╰───────────────────
+
+# A linked change calls this before it touches the tree. The lock is held on return.
+# An edit during a rebuild waits here, in the same chain as an event that arrived first.
+func wait_change() -> void:
+	if not _rebuild_lock_held and not _rebuilding and _change_lock.try_lock():
+		return
+
+	while true:
+		await _release
+
+		if not _rebuild_lock_held and not _rebuilding and _change_lock.try_lock():
+			return
+
+
+func release_change() -> void:
+	_change_lock.unlock()
+
+
+# One hold per rebuild. A mutator on this thread already holds [member _change_lock], so try_lock cannot tell them apart.
+func _hold_rebuild_lock() -> void:
+	if _rebuild_lock_held:
+		return
+
+	_change_lock.lock()
+	_rebuild_lock_held = true
+
+
+func _drop_rebuild_lock() -> void:
+	if not _rebuild_lock_held:
+		return
+
+	_rebuild_lock_held = false
+	_change_lock.unlock()
+
+#endregion Lock
+
+
+#region Run
+#MARK: Run
+func                        __Run____________________              ()->void:pass
+# │ ___
+# │| _ \_  _ _ _
+# │|   / || | ' \
+# │|_|_\\_,_|_||_|
+# ╰────────────────
+
+
+
+
+
+
+func _apply_worker() -> void:
+	_task_id = -1
+	if not is_instance_valid( root ):
+		_drop_queue()
+		return
+
+	_write_dirty( _worker_dirty )
+	_worker_dirty.clear()
+
+	input_map_changed.emit( effective_map )
+	_finish_after_write()
+
+
+func _finish_after_write() -> void:
+	# The engine write has returned. Waiters resume in arrival order, then one follow-up.
+	_rebuilding = false
+	_drop_rebuild_lock()
+
+	_release.emit()
+
 	if _rebuild_scheduled:
-		_rebuild_checked.call_deferred()
+		if not _kick_queued:
+			_kick_queued = true
+
+			_rebuild_checked.call_deferred()
 		return
 
 	rebuild_finished.emit()
 
+#endregion Run
+
+
+#region Layers
+#MARK: Layers
+func                        __Layers_________________              ()->void:pass
+# │ _
+# │| |   __ _ _  _ ___ _ _ ___
+# │| |__/ _` | || / -_) '_(_-<
+# │|____\__,_|\_, \___|_| /__/
+# ╰───────────|__/─────────────
 
 # The cached list is the reverse of _collect_maps. It stays until a contributor changes.
 func _ensure_layers() -> void:
@@ -387,7 +567,6 @@ func _ensure_layers() -> void:
 	_layers.reverse()
 
 	layers_dirty = false
-
 
 # An inactive parent stays out of the table.
 # An active child is still a layer of its own.
@@ -402,6 +581,36 @@ func _collect_maps( record:Responder, out:Array[CustomInputMap] ) -> void:
 				out.append( child.input_map )
 		else:
 			_collect_maps( child, out )
+
+#endregion Layers
+
+
+#region Compose
+#MARK: Compose
+func                        __Compose________________              ()->void:pass
+# │  ___
+# │ / __|___ _ __  _ __  ___ ___ ___
+# │| (__/ _ \ '  \| '_ \/ _ (_-</ -_)
+# │ \___\___/_|_|_| .__/\___/__/\___|
+# ╰───────────────|_|─────────────────
+
+# The main thread already holds the lock. This only composes, then posts the engine write.
+func _compose_locked(
+			full:bool,
+			pending:Dictionary[StringName, bool] ) -> void:
+	var dirty:Dictionary[StringName, bool] = {}
+	if full:
+		_compose_all( dirty )
+	else:
+		_compose_names( pending, dirty )
+
+	_worker_dirty = dirty
+
+	# The fallback path applies on the caller. A pool task posts the write back here.
+	if _task_id < 0:
+		return
+
+	_apply_worker.call_deferred()
 
 
 # Callers of _rebuild have a live root.
@@ -510,8 +719,9 @@ func _compose_names(
 				effective_map.actions.erase( action_name )
 				dirty[action_name] = true
 				_forget_name( action_name )
-			elif InputMap.has_action( action_name ):
-				dirty[action_name] = true
+			else:
+				# InputMap is main-thread only. The write checks this name.
+				_engine_absent[action_name] = true
 				_forget_name( action_name )
 			continue
 
@@ -552,7 +762,6 @@ func _resolve_name(
 	_winner_share[action_name] = share
 
 
-
 # The name left the table. The next compose must not keep the old winner.
 func _forget_name( action_name:StringName ) -> void:
 	@warning_ignore_start("return_value_discarded")
@@ -565,13 +774,19 @@ func _forget_name( action_name:StringName ) -> void:
 
 # An unchanged name is already on the engine. A name that left the table has to leave the engine with it.
 func _write_dirty( dirty:Dictionary[StringName, bool] ) -> void:
+	for action_name:StringName in _engine_absent:
+		if InputMap.has_action( action_name ):
+			dirty[action_name] = true
+
+	_engine_absent.clear()
+
 	for action_name:StringName in dirty:
 		if effective_map.actions.has( action_name ):
 			effective_map.apply_action( action_name )
 		elif InputMap.has_action( action_name ):
 			InputMap.erase_action( action_name )
 
-#endregion Map
+#endregion Compose
 
 
 #region Dispatch
@@ -583,15 +798,34 @@ func                        __Dispatch_______________              ()->void:pass
 # │|___/|_/__/ .__/\__,_|\__\__|_||_|
 # ╰──────────|_|──────────────────────
 
+## True while a rebuild is queued, running, or still holding the lock after the request.
+func holds_input() -> bool:
+	return _rebuild_lock_held or _rebuild_scheduled or _rebuilding
+
+
+## Suspends until the rebuild that was in progress when this call started has been written.
+## A tree edit that was already waiting ahead of this event keeps the event for the next rebuild.
+func wait_input() -> void:
+	while holds_input():
+		await _release
+
+		if not _rebuild_scheduled:
+			return
+
+
 # Callers return when the viewport is missing. This pass assumes that viewport is live.
+# A pass that arrives after a rebuild was requested waits until that rebuild has written the map.
 func dispatch( slot:StringName, viewport:Viewport, event:InputEvent ) -> void:
+	if not delivering:
+		await wait_input()
+
 	# Copied at the start. A handler may edit the tree, and this event still calls the callables that were in front.
 	var calls:Array[Callable] = _calls[slot].duplicate()
 	for cb:Callable in calls:
 		if not cb.is_valid():
 			continue
 
-		cb.call( event )
+		await cb.call( event )
 		if viewport.is_input_handled():
 			return
 
