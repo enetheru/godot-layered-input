@@ -111,7 +111,14 @@ func set_input_map( value:CustomInputMap ) -> void:
 
 	# The contributing set changed, and the old map can free its actions.
 	if (was_contributing or is_contributing) and is_instance_valid(_tree):
-		_tree.layers_dirty = true
+		if was_contributing and is_contributing:
+			# One entry. The index distinguishes two responders that share a map.
+			_tree.replace_layer( self )
+		elif is_contributing:
+			_tree.insert_layer( self )
+		else:
+			_tree.erase_layer( self )
+
 		if was_contributing:
 			CustomInputMap.sweep_cached_events()
 
@@ -153,8 +160,12 @@ func set_active( value:bool ) -> void:
 		for action_name:StringName in input_map.actions:
 			names[action_name] = true
 
-		# Contribution changed. The next compose collects the layer list.
-		_tree.layers_dirty = true
+		# Active flipped, so this record either leaves the list or joins it.
+		if was_contributing:
+			_tree.erase_layer( self )
+		else:
+			_tree.insert_layer( self )
+
 		_tree.request_patch( names )
 
 	_tree.release_change()
@@ -288,8 +299,8 @@ func add_responder( record:Responder ) -> void:
 	if not slots.is_empty():
 		_tree.rebuild_walks( slots )
 
-	# The child list changed. The next compose collects the layer list.
-	_tree.layers_dirty = true
+	# The new branch is the last child, so its maps go in front of this parent's segment.
+	_tree.splice_branch( record )
 	_tree.request_patch( names )
 
 	_tree.release_change()
@@ -317,8 +328,8 @@ func remove_responder( record:Responder ) -> void:
 	if not slots.is_empty():
 		_tree.drop_unlinked( slots )
 
-	# The child list changed. A contributing map may have freed its actions.
-	_tree.layers_dirty = true
+	# Survivors stay in order. A contributing map may have freed its actions.
+	_tree.drop_unlinked_layers()
 	if not names.is_empty():
 		CustomInputMap.sweep_cached_events()
 

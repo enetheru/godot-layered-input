@@ -35,6 +35,9 @@ const CALLBACK_SLOTS:Array[StringName] = [
 # _can_rebuild returns this when root has been freed. _rebuild_checked drops the queue for it.
 const _RebuildRootGone:String = "The root is gone."
 
+# No splice since the last compose. A patch then scans every layer.
+const _LAYER_EDIT_NONE:int = 2147483647
+
 # ██████  ██████   ██████  ██████  ███████ ██████  ████████ ██ ███████ ███████ #
 # ██   ██ ██   ██ ██    ██ ██   ██ ██      ██   ██    ██    ██ ██      ██      #
 # ██████  ██████  ██    ██ ██████  █████   ██████     ██    ██ █████   ███████ #
@@ -82,7 +85,8 @@ var _calls:Dictionary[StringName, Array] = {
 	&"_unhandled_input": _unhandled_input_calls,
 }
 
-# Generation of each call array. A write while a pass holds that generation replaces the array and bumps this.
+# Generation of each call array.
+# A write while a pass holds that generation replaces the array and bumps this.
 var _call_gen:Dictionary[StringName, int] = {
 	&"_input": 0,
 	&"_shortcut_input": 0,
@@ -90,7 +94,8 @@ var _call_gen:Dictionary[StringName, int] = {
 	&"_unhandled_input": 0,
 }
 
-# Generations a pass is still reading. The matching write copies instead of editing that array.
+# Generations a pass is still reading.
+# The matching write copies instead of editing that array.
 var _live_gens:Dictionary[StringName, Array] = {
 	&"_input": [],
 	&"_shortcut_input": [],
@@ -100,11 +105,20 @@ var _live_gens:Dictionary[StringName, Array] = {
 
 # >=================================[ Layers ]=================================<
 
-# Contributing maps, front first. Collected again after a record joins, leaves, or starts or stops contributing.
+# Contributing maps, front first. A splice edits this in place. A dirty list is collected again.
 var _layers:Array[CustomInputMap] = []
 
-# The next compose collects _layers. A contributor change sets this.
+# Responder for the map at the same index. Two responders can share one map.
+var _layer_records:Array[Responder] = []
+
+# Place of each cached responder. The list stores maps, so a shared map needs this.
+var _layer_place:Dictionary[Responder, int] = {}
+
+# The next compose collects _layers when this is set. A splice leaves it clear.
 var layers_dirty:bool = true
+
+# Front-most spliced index since the last compose. A name before it can keep its winner.
+var _layer_edit:int = _LAYER_EDIT_NONE
 
 # >=============================[ Resolve memory ]=============================<
 
@@ -502,6 +516,7 @@ func _drop_queue() -> void:
 	_task_id = -1
 	_full = false
 	_patch_names.clear()
+	_layer_edit = _LAYER_EDIT_NONE
 	_worker_dirty.clear()
 	_engine_absent.clear()
 	_drop_rebuild_lock()
@@ -616,14 +631,214 @@ func                        __Layers_________________              ()->void:pass
 # │|____\__,_|\_, \___|_| /__/
 # ╰───────────|__/─────────────
 
-# The cached list is the reverse of _collect_maps. It stays until a contributor changes.
+# The cached list is the reverse of _collect_maps. A splice keeps it, and this runs when the list is dirty.
 func _ensure_layers() -> void:
 	_layers.clear()
+	_layer_records.clear()
+	_layer_place.clear()
 
-	_collect_maps( root, _layers )
+	_collect_layers( root )
 	_layers.reverse()
-
+	_layer_records.reverse()
+	_sync_layer_at( 0 )
 	layers_dirty = false
+
+
+# Same walk as _collect_maps. The record list stays aligned with the maps.
+func _collect_layers( record:Responder ) -> void:
+	if is_instance_valid( record.input_map ) and record.active:
+		_layers.append( record.input_map )
+		_layer_records.append( record )
+
+	for child:Responder in record.children:
+		# avoid a recursive call if the child has no children.
+		if child.children.is_empty():
+			if is_instance_valid( child.input_map ) and child.active:
+				_layers.append( child.input_map )
+				_layer_records.append( child )
+		else:
+			_collect_layers( child )
+
+
+## add_responder has linked [param record] as the last child.
+## That branch is not in the list yet, so its maps insert as one block.
+func splice_branch( record:Responder ) -> void:
+	if layers_dirty:
+		return
+
+	var maps:Array[CustomInputMap] = []
+	var records:Array[Responder] = []
+	_collect_branch( record, maps, records )
+	if maps.is_empty():
+		return
+
+	_insert_block( _cached_place( record ), maps, records )
+
+
+## set_input_map swapped one contributing map for another. The record keeps its place.
+func replace_layer( record:Responder ) -> void:
+	if layers_dirty:
+		return
+
+	if not _layer_place.has( record ):
+		layers_dirty = true
+		return
+
+	var place:int = _layer_place[record]
+	_layers[place] = record.input_map
+	if place < _layer_edit:
+		_layer_edit = place
+
+
+## set_active(true), or a map gained while active, inserts this one record.
+func insert_layer( record:Responder ) -> void:
+	if layers_dirty or _layer_place.has( record ):
+		return
+
+	if not is_instance_valid( record.input_map ) or not record.active:
+		return
+
+	var maps:Array[CustomInputMap] = []
+	var records:Array[Responder] = []
+	maps.append( record.input_map )
+	records.append( record )
+	_insert_block( _cached_place( record ), maps, records )
+
+
+## set_active(false), or a cleared map, drops this one record. Children stay.
+func erase_layer( record:Responder ) -> void:
+	if layers_dirty:
+		return
+
+	if not _layer_place.has( record ):
+		return
+
+	var place:int = _layer_place[record]
+	_layers.remove_at( place )
+	_layer_records.remove_at( place )
+	@warning_ignore("return_value_discarded")
+	_layer_place.erase( record )
+	if place < _layer_edit:
+		_layer_edit = place
+
+	_sync_layer_at( place )
+
+
+## remove_responder has cleared _tree on the detached branch. Survivors stay in order.
+func drop_unlinked_layers() -> void:
+	if layers_dirty:
+		return
+
+	var write:int = 0
+	var edit:int = -1
+	for index:int in _layer_records.size():
+		var record:Responder = _layer_records[index]
+		if is_instance_valid( record ) and record._tree == self:
+			if write != index:
+				_layer_records[write] = record
+				_layers[write] = _layers[index]
+			write += 1
+		else:
+			if is_instance_valid( record ):
+				@warning_ignore("return_value_discarded")
+				_layer_place.erase( record )
+			if edit < 0:
+				edit = write
+
+	if write == _layer_records.size():
+		return
+
+	if _layers.resize( write ) != OK:
+		push_error( "ResponderTree.drop_unlinked_layers: layer resize failed" )
+		layers_dirty = true
+		return
+
+	if _layer_records.resize( write ) != OK:
+		push_error( "ResponderTree.drop_unlinked_layers: record resize failed" )
+		layers_dirty = true
+		return
+
+	if edit < _layer_edit:
+		_layer_edit = edit
+
+	_sync_layer_at( edit )
+
+
+# Front-first contributors in [param record]'s branch. The branch is not cached yet.
+func _collect_branch(
+			record:Responder,
+			maps:Array[CustomInputMap],
+			records:Array[Responder] ) -> void:
+	var kids:Array[Responder] = record.children
+	for index:int in range( kids.size() - 1, -1, -1 ):
+		_collect_branch( kids[index], maps, records )
+
+	if is_instance_valid( record.input_map ) and record.active:
+		maps.append( record.input_map )
+		records.append( record )
+
+
+# Contributors already cached, strictly before [param target]'s own slot.
+func _cached_place( target:Responder ) -> int:
+	var count:Array[int] = [0]
+	# The bool says the target was reached. The count is what this place uses.
+	@warning_ignore("return_value_discarded")
+	_count_cached( root, target, count )
+	return count[0]
+
+
+# Returns once [param target]'s own slot is reached. Cached layers before that slot increment [param count].
+func _count_cached( node:Responder, target:Responder, count:Array[int] ) -> bool:
+	var kids:Array[Responder] = node.children
+	for index:int in range( kids.size() - 1, -1, -1 ):
+		if _count_cached( kids[index], target, count ):
+			return true
+
+	if node == target:
+		return true
+
+	if _layer_place.has( node ):
+		count[0] += 1
+	return false
+
+
+# [param maps] and [param records] are one front-first block. Later entries shift up.
+func _insert_block(
+			place:int,
+			maps:Array[CustomInputMap],
+			records:Array[Responder] ) -> void:
+	var add:int = maps.size()
+	var end:int = _layers.size()
+	if _layers.resize( end + add ) != OK:
+		push_error( "ResponderTree._insert_block: layer resize failed" )
+		layers_dirty = true
+		return
+
+	if _layer_records.resize( end + add ) != OK:
+		if _layers.resize( end ) != OK:
+			push_error( "ResponderTree._insert_block: layer shrink failed" )
+		push_error( "ResponderTree._insert_block: record resize failed" )
+		layers_dirty = true
+		return
+
+	for index:int in range( end - 1, place - 1, -1 ):
+		_layers[index + add] = _layers[index]
+		_layer_records[index + add] = _layer_records[index]
+
+	for index:int in add:
+		_layers[place + index] = maps[index]
+		_layer_records[place + index] = records[index]
+
+	if place < _layer_edit:
+		_layer_edit = place
+
+	_sync_layer_at( place )
+
+
+func _sync_layer_at( from:int ) -> void:
+	for index:int in range( from, _layer_records.size() ):
+		_layer_place[_layer_records[index]] = index
+
 
 # An inactive parent stays out of the table.
 # An active child is still a layer of its own.
@@ -673,6 +888,8 @@ func _compose_locked(
 # Callers of _rebuild have a live root.
 # Front write stays, then the startup map fills a name nobody wrote. A row that already matches is left in place.
 func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
+	# Every name is resolved here. A later patch must not reuse this compose's splice index.
+	_layer_edit = _LAYER_EDIT_NONE
 	if layers_dirty:
 		_ensure_layers()
 	var claimed:Dictionary[StringName, bool] = {}
@@ -757,13 +974,43 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 func _compose_names(
 			names:Dictionary[StringName, bool],
 			dirty:Dictionary[StringName, bool] ) -> void:
+	var edit:int = _layer_edit
+	_layer_edit = _LAYER_EDIT_NONE
 	if layers_dirty:
 		_ensure_layers()
+		# The list was collected again. The splice index belongs to the old list.
+		edit = 0
+
+	if edit > _layers.size():
+		edit = _layers.size()
+
 	var baseline:CustomInputMap = EngineBridge.engine_baseline
 	for action_name:StringName in names:
-		# Layers are stored front first. The first map that owns the name wins.
+		# A map in front of the edit still owns the name. The stored winner stays.
+		var front:CustomInputMap = null
+		for index:int in edit:
+			var layer:CustomInputMap = _layers[index]
+			if layer.actions.has( action_name ):
+				front = layer
+				break
+
+		if front != null:
+			var front_row:InputAction = front.actions[action_name]
+			var front_share:bool = front == DefaultInputMap or front == baseline
+			var front_rev:int = front_row._revision if front_row != null else 0
+			if _winner_action.has( action_name ) \
+			and _winner_action[action_name] == front_row \
+			and _winner_rev[action_name] == front_rev \
+			and _winner_share[action_name] == front_share:
+				continue
+
+			_resolve_name( action_name, front_row, front_share, false, dirty, false )
+			continue
+
+		# Layers are stored front first. The first map at or behind the edit wins.
 		var winner:CustomInputMap = null
-		for layer:CustomInputMap in _layers:
+		for index:int in range( edit, _layers.size() ):
+			var layer:CustomInputMap = _layers[index]
 			if layer.actions.has( action_name ):
 				winner = layer
 				break
