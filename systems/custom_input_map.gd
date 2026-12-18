@@ -10,13 +10,10 @@ extends Resource
 ##╰─────────────────────────────────────|_|─────────────────────────|_|─────
 ##[/codeblock]Resource representing one input-mapping layer.
 ##
-## Layers are link responders. [InputManager] owns one link tree, merges the
-## active maps, and applies the result to the engine [InputMap] singleton.
-## [br][br]
-## There is no implicit project-settings base map — only maps contributed by
-## active responders. Create `.tres` assets by hand and assign them on responders.
-## [br]Action names are the keys of [member actions], in the same order as
-## [method get_action_names].
+## A responder holds one of these. The responder tree composes the active maps
+## into an effective table, and the engine bridge writes that table to [InputMap].
+## [br]Create `.tres` assets by hand and assign them on responders.
+## [br]Action names are the keys of [member actions].
 
 
 ## Default deadzone for materialised [InputAction]s on this map.
@@ -34,9 +31,6 @@ const EngineBridge = preload( "engine_bridge.gd" )
 # ██      ██   ██ ██    ██ ██      ██      ██   ██    ██    ██ ██           ██ #
 # ██      ██   ██  ██████  ██      ███████ ██   ██    ██    ██ ███████ ███████ #
 func                        ________PROPERTIES_______              ()->void:pass
-
-## Instance id of a source action to its duplicated events and the objects they came from.
-static var _dup_events:Dictionary[int, Dictionary] = {}
 
 ## Maps action names to [InputAction] definitions (or [code]null[/code]).
 ## [br]This is the map. Compose reads it directly.
@@ -71,28 +65,25 @@ func _property_can_revert( _property:StringName ) -> bool:
 #         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
 func                        _________METHODS_________              ()->void:pass
 
-#region Mutate
-#MARK: Mutate
-func                        __Mutate_________________              ()->void:pass
-# │ __  __      _        _
-# │|  \/  |_  _| |_ __ _| |_ ___
-# │| |\/| | || |  _/ _` |  _/ -_)
-# │|_|  |_|\_,_|\__\__,_|\__\___|
-# ╰────────────────────────────────
+## Drop every action and its events so [InputEvent] / [InputAction] refcounts
+## can fall immediately (shutdown, tests, large temporary snapshots).
+func clear() -> void:
+	for action_name:StringName in actions:
+		var ia:InputAction = actions[action_name]
+		if is_instance_valid( ia ):
+			ia.clear_events()
 
-## True when [param ia] is null or empty at [constant InputAction.DEFAULT_DEADZONE]
-## (equivalent to a name-only placeholder).
-static func is_trivial_action_def( ia:InputAction ) -> bool:
-	if ia == null:
-		return true
-	if not is_equal_approx( ia.deadzone, InputAction.DEFAULT_DEADZONE ):
-		return false
-	var evs:Array[InputEvent] = ia.events
-	for i:int in evs.size():
-		if is_instance_valid( evs[i] ):
-			return false
-	return true
+	actions.clear()
+	refresh_actions_inspector()
 
+#region Actions
+#MARK: Actions
+func                        __Actions________________              ()->void:pass
+# │   _      _   _
+# │  /_\  __| |_(_)___ _ _  ___
+# │ / _ \/ _|  _| / _ \ ' \(_-<
+# │/_/ \_\__|\__|_\___/_||_/__/
+# ╰─────────────────────────────
 
 ## Force the Inspector to see `actions` updates after in-place dict edits.
 ## Shallow-copies the dictionary (same [InputAction] instances) so
@@ -244,6 +235,66 @@ func set_action_deadzone( action_name:StringName, deadzone:float ) -> void:
 	ia.deadzone = deadzone
 
 
+## Keep the action name but drop the [InputAction] resource ([code]null[/code]
+## placeholder). No-op if the name is missing.
+## [br]Used by the Input Map panel when the [b]last[/b] event is removed and
+## deadzone is default — not when the Inspector authors an empty [InputAction].
+func clear_action_def( action_name:StringName ) -> void:
+	assert( not action_name.is_empty(),
+			"CustomInputMap.clear_action_def: empty action_name" )
+	if not actions.has( action_name ):
+		push_warning( "CustomInputMap.clear_action_def: action '%s' not found"
+				% action_name )
+		return
+
+	actions[action_name] = null
+	refresh_actions_inspector()
+
+
+## True when [param ia] is null or empty at [constant InputAction.DEFAULT_DEADZONE]
+## (equivalent to a name-only placeholder).
+static func is_trivial_action_def( ia:InputAction ) -> bool:
+	if ia == null:
+		return true
+	if not is_equal_approx( ia.deadzone, InputAction.DEFAULT_DEADZONE ):
+		return false
+	var evs:Array[InputEvent] = ia.events
+	for i:int in evs.size():
+		if is_instance_valid( evs[i] ):
+			return false
+	return true
+
+
+## Panel helper: if [param action_name] has no events and default deadzone,
+## store [code]null[/code] (keep the name). Returns true when dematerialized.
+## Do [b]not[/b] call from generic mutate paths — empty Inspector-authored
+## actions must remain legal.
+func dematerialize_if_trivial( action_name:StringName ) -> bool:
+	if not actions.has( action_name ):
+		return false
+
+	var ia:InputAction = actions.get( action_name )
+	if ia == null:
+		return false
+
+	if is_trivial_action_def( ia ):
+		clear_action_def( action_name )
+		return true
+
+	return false
+
+#endregion Actions
+
+
+#region Events
+#MARK: Events
+func                        __Events_________________              ()->void:pass
+# │ ___             _
+# │| __|_ _____ _ _| |_ ___
+# │| _|\ V / -_) ' \  _(_-<
+# │|___|\_/\___|_||_\__/__/
+# ╰─────────────────────────
+
 ## Append a duplicate-safe [param event] to [param action_name] (materializes def).
 func add_action_event( action_name:StringName, event:InputEvent ) -> void:
 	assert( not action_name.is_empty(),
@@ -285,53 +336,21 @@ func clear_action_events( action_name:StringName ) -> void:
 	ia.clear_events()
 
 
-## Keep the action name but drop the [InputAction] resource ([code]null[/code]
-## placeholder). No-op if the name is missing.
-## [br]Used by the Input Map panel when the [b]last[/b] event is removed and
-## deadzone is default — not when the Inspector authors an empty [InputAction].
-func clear_action_def( action_name:StringName ) -> void:
-	assert( not action_name.is_empty(),
-			"CustomInputMap.clear_action_def: empty action_name" )
-	if not actions.has( action_name ):
-		push_warning( "CustomInputMap.clear_action_def: action '%s' not found"
-				% action_name )
-		return
+## True when [param evs] still holds [param source], skipping empty slots.
+func _same_event_objects(
+		evs:Array[InputEvent],
+		source:Array[InputEvent] ) -> bool:
+	var index:int = 0
+	for i:int in evs.size():
+		var ev:InputEvent = evs[i]
+		if not is_instance_valid( ev ):
+			continue
+		if index >= source.size() or source[index] != ev:
+			return false
+		index += 1
+	return index == source.size()
 
-	actions[action_name] = null
-	refresh_actions_inspector()
-
-
-## Panel helper: if [param action_name] has no events and default deadzone,
-## store [code]null[/code] (keep the name). Returns true when dematerialized.
-## Do [b]not[/b] call from generic mutate paths — empty Inspector-authored
-## actions must remain legal.
-func dematerialize_if_trivial( action_name:StringName ) -> bool:
-	if not actions.has( action_name ):
-		return false
-
-	var ia:InputAction = actions.get( action_name )
-	if ia == null:
-		return false
-
-	if is_trivial_action_def( ia ):
-		clear_action_def( action_name )
-		return true
-
-	return false
-
-
-## Drop every action and its events so [InputEvent] / [InputAction] refcounts
-## can fall immediately (shutdown, tests, large temporary snapshots).
-func clear() -> void:
-	for action_name:StringName in actions:
-		var ia:InputAction = actions[action_name]
-		if is_instance_valid( ia ):
-			ia.clear_events()
-
-	actions.clear()
-	refresh_actions_inspector()
-
-#endregion Mutate
+#endregion Events
 
 
 #region Clone / Merge
@@ -359,83 +378,50 @@ func duplicate_map() -> CustomInputMap:
 ## When [param overwrite] is [code]true[/code] (default), [param other] wins on
 ## clash — later input layers override earlier ones. When [code]false[/code],
 ## existing names are kept (Dictionary default; less common for layer stacks).
-## [br]The copied events are kept while the source action still holds those same
-## event objects. [param refresh] updates the inspector dictionary.
-func merge( other:CustomInputMap,
+## [br][param deep] stores a new [InputAction] whose events are copies.
+## When [param deep] is [code]false[/code], this map stores that same [InputAction].
+## [br][param refresh] updates the inspector dictionary.
+func merge(
+			other:CustomInputMap,
 			overwrite:bool = true,
-			refresh:bool = true ) -> void:
+			refresh:bool = true,
+			deep:bool = true ) -> void:
 	assert( is_instance_valid( other ), "CustomInputMap.merge: other is invalid" )
-	sweep_cached_events()
 	for action_name:StringName in other.actions:
 		if actions.has( action_name ) and not overwrite:
 			continue
+
 		var ia:InputAction = other.actions[action_name]
 		# Preserve null placeholders; do not invent empty InputAction resources.
-		actions[action_name] = (
-				InputAction.new( ia.deadzone, _cached_events( ia ) ) if is_instance_valid(ia) else null )
+		if not is_instance_valid( ia ):
+			actions[action_name] = null
+		elif deep:
+			actions[action_name] = ia.duplicate_action()
+		else:
+			actions[action_name] = ia
+
 	if refresh:
 		refresh_actions_inspector()
 
 
-## Duplicated events for [param ia]. The copy stays while [param ia] still holds
-## the same event objects. A field edit on one of those objects is not seen here.
-func _cached_events( ia:InputAction ) -> Array[InputEvent]:
-	var id:int = ia.get_instance_id()
-	if _dup_events.has( id ):
-		var row:Dictionary = _dup_events[id]
-		var owner:WeakRef = row[&"owner"]
-		var held:Array[InputEvent] = row[&"source"]
-		var live:Variant = owner.get_ref()
-		if live == ia and _same_event_objects( ia.events, held ):
-			return row[&"events"]
+## New map: this map with [param other] folded in (same shape as [method Dictionary.merged]).
+## [br][param deep] copies both sides. When it is [code]false[/code], the new map
+## stores the same [InputAction] objects this map and [param other] already hold.
+func merged(
+			other:CustomInputMap,
+			overwrite:bool = true,
+			deep:bool = true ) -> CustomInputMap:
+	var out:CustomInputMap
+	if deep:
+		out = duplicate_map()
+	else:
+		out = CustomInputMap.new()
+		out.resource_name = resource_name
+		for action_name:StringName in actions:
+			out.actions[action_name] = actions[action_name]
 
-		# This id belonged to a freed action. Drop every freed copy before the id is reused.
-		if live == null:
-			sweep_cached_events()
-
-	var stored:Array[InputEvent] = []
-	var source:Array[InputEvent] = []
-	var evs:Array[InputEvent] = ia.events
-	for i:int in evs.size():
-		var ev:InputEvent = evs[i]
-		if is_instance_valid( ev ):
-			source.append( ev )
-			stored.append( ev.duplicate() as InputEvent )
-
-	_dup_events[id] = {
-		&"owner": weakref( ia ),
-		&"events": stored,
-		&"source": source,
-	}
-	return stored
-
-
-## True when [param evs] still holds [param source], skipping empty slots.
-func _same_event_objects(
-		evs:Array[InputEvent],
-		source:Array[InputEvent] ) -> bool:
-	var index:int = 0
-	for i:int in evs.size():
-		var ev:InputEvent = evs[i]
-		if not is_instance_valid( ev ):
-			continue
-		if index >= source.size() or source[index] != ev:
-			return false
-		index += 1
-	return index == source.size()
-
-
-## Drop copies whose source action has been freed.
-static func sweep_cached_events() -> void:
-	var dead:Array[int] = []
-	for id:int in _dup_events:
-		var owner:WeakRef = _dup_events[id][&"owner"]
-		if owner.get_ref() == null:
-			dead.append( id )
-
-	for id:int in dead:
-		@warning_ignore("return_value_discarded")
-		_dup_events.erase( id )
+	out.merge( other, overwrite, true, deep )
+	return out
 
 
 ## Install [param source] by sharing its event objects.
@@ -457,47 +443,6 @@ func install( source:CustomInputMap, overwrite:bool = true ) -> void:
 			continue
 		next[action_name] = InputAction.new( ia.deadzone, ia.events )
 	actions = next
-
-
-## Stores one row from [param source_action].
-## [br][param share] keeps that action's event objects. A gameplay row stores the
-## cached duplicates instead, and those duplicates stay while the source action
-## still holds the same event objects.
-## [br]An existing row with the same deadzone and the same event objects stays,
-## so a later compose does not allocate it again.
-## [br][param known_absent] skips the dictionary probe. A fresh table uses it.
-## [br]Returns true when the stored row changes. A null [param source_action] stores
-## a null placeholder.
-func resolve_action(
-			action_name:StringName,
-			source_action:InputAction,
-			share:bool,
-			known_absent:bool = false ) -> bool:
-	if source_action == null:
-		if not known_absent and actions.has( action_name ) and actions[action_name] == null:
-			return false
-		actions[action_name] = null
-		return true
-
-	var row_deadzone:float = source_action.deadzone
-	var wanted:Array[InputEvent] = (
-			source_action.events if share else _cached_events( source_action ) )
-	if not known_absent and actions.has( action_name ):
-		var existing:InputAction = actions[action_name]
-		if existing != null \
-				and is_equal_approx( existing.deadzone, row_deadzone ) \
-				and _same_event_objects( existing.events, wanted ):
-			return false
-
-	actions[action_name] = InputAction.new( row_deadzone, wanted, false )
-	return true
-
-
-## New map: this map with [param other] folded in (same shape as [method Dictionary.merged]).
-func merged( other:CustomInputMap, overwrite:bool = true ) -> CustomInputMap:
-	var out:CustomInputMap = duplicate_map()
-	out.merge( other, overwrite )
-	return out
 
 #endregion Clone / Merge
 

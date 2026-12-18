@@ -140,6 +140,9 @@ var _baseline_seen:CustomInputMap
 # Names filled from the baseline because no layer wrote them.
 var _baseline_only:Dictionary[StringName, bool] = {}
 
+# Gameplay event copies, keyed by the source action. A quiet compose reuses them.
+var _dup_events:Dictionary[int, Dictionary] = {}
+
 # >=============================[ Rebuild queue ]==============================<
 
 # A second request in the same idle waits on this, so the engine sees one table.
@@ -1043,6 +1046,86 @@ func _compose_names(
 		_resolve_name( action_name, source_row, share, false, dirty, baseline_fill )
 
 
+# Duplicated events for [param ia]. The copy stays while [param ia] still holds
+# the same event objects. A field edit on one of those objects is not seen here.
+func _cached_events( ia:InputAction ) -> Array[InputEvent]:
+	var id:int = ia.get_instance_id()
+	if _dup_events.has( id ):
+		var row:Dictionary = _dup_events[id]
+		var owner:WeakRef = row[&"owner"]
+		var held:Array[InputEvent] = row[&"source"]
+		var live:Variant = owner.get_ref()
+		var probe:CustomInputMap = root.input_map
+		if live == ia and is_instance_valid( probe ) \
+		and probe._same_event_objects( ia.events, held ):
+			return row[&"events"]
+
+		# This id belonged to a freed action. Drop every freed copy before the id is reused.
+		if live == null:
+			sweep_cached_events()
+
+	var stored:Array[InputEvent] = []
+	var source:Array[InputEvent] = []
+	var evs:Array[InputEvent] = ia.events
+	for i:int in evs.size():
+		var ev:InputEvent = evs[i]
+		if is_instance_valid( ev ):
+			source.append( ev )
+			stored.append( ev.duplicate() as InputEvent )
+
+	_dup_events[id] = {
+		&"owner": weakref( ia ),
+		&"events": stored,
+		&"source": source,
+	}
+	return stored
+
+
+# Drop copies whose source action has been freed.
+func sweep_cached_events() -> void:
+	var dead:Array[int] = []
+	for id:int in _dup_events:
+		var owner:WeakRef = _dup_events[id][&"owner"]
+		if owner.get_ref() == null:
+			dead.append( id )
+
+	for id:int in dead:
+		@warning_ignore("return_value_discarded")
+		_dup_events.erase( id )
+
+
+# Settles one composed row on effective_map.
+# [param events] are the objects to store. The caller has already chosen them.
+# An existing row with the same deadzone and the same event objects stays,
+# so a later compose does not allocate it again.
+# [param known_absent] skips the dictionary probe. A fresh table uses it.
+# Returns true when the stored row changes. A null [param source_action] stores
+# a null placeholder.
+func _resolve_action(
+			action_name:StringName,
+			source_action:InputAction,
+			events:Array[InputEvent],
+			known_absent:bool = false ) -> bool:
+	if source_action == null:
+		if not known_absent \
+		and effective_map.actions.has( action_name ) \
+		and effective_map.actions[action_name] == null:
+			return false
+		effective_map.actions[action_name] = null
+		return true
+
+	var row_deadzone:float = source_action.deadzone
+	if not known_absent and effective_map.actions.has( action_name ):
+		var existing:InputAction = effective_map.actions[action_name]
+		if existing != null \
+				and is_equal_approx( existing.deadzone, row_deadzone ) \
+				and effective_map._same_event_objects( existing.events, events ):
+			return false
+
+	effective_map.actions[action_name] = InputAction.new( row_deadzone, events, false )
+	return true
+
+
 # The same source, revision, and share flag still produced the stored row.
 func _resolve_name(
 			action_name:StringName,
@@ -1065,7 +1148,11 @@ func _resolve_name(
 	and _winner_share[action_name] == share:
 		return
 
-	if effective_map.resolve_action( action_name, source_row, share, filling ):
+	var events:Array[InputEvent] = []
+	if source_row != null:
+		events = source_row.events if share else _cached_events( source_row )
+
+	if _resolve_action( action_name, source_row, events, filling ):
 		dirty[action_name] = true
 	_winner_action[action_name] = source_row
 	_winner_rev[action_name] = rev

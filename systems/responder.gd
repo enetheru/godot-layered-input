@@ -120,7 +120,7 @@ func set_input_map( value:CustomInputMap ) -> void:
 			_tree.erase_layer( self )
 
 		if was_contributing:
-			CustomInputMap.sweep_cached_events()
+			_tree.sweep_cached_events()
 
 		_tree.request_patch( names )
 
@@ -331,7 +331,7 @@ func remove_responder( record:Responder ) -> void:
 	# Survivors stay in order. A contributing map may have freed its actions.
 	_tree.drop_unlinked_layers()
 	if not names.is_empty():
-		CustomInputMap.sweep_cached_events()
+		_tree.sweep_cached_events()
 
 	_tree.request_patch( names )
 
