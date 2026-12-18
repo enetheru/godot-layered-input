@@ -104,7 +104,7 @@ var _winner_rev:Dictionary[StringName, int] = {}
 # Share flag stored with that resolve. A stock row shares events. A gameplay row keeps copies.
 var _winner_share:Dictionary[StringName, bool] = {}
 
-# Baseline last walked. A later full compose skips that walk while this object still covers the gaps.
+# Baseline last walked. The same object skips that walk. A dropped name is resolved on its own.
 var _baseline_seen:CustomInputMap
 
 # Names filled from the baseline because no layer wrote them.
@@ -658,16 +658,16 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 			var layer_row:InputAction = layer.actions[action_name]
 			_resolve_name( action_name, layer_row, share, filling, dirty, false )
 
-	# This baseline object is unchanged, and no dropped layer name falls through to it.
+	# This baseline object is unchanged. Each dropped name it still has is resolved on its own.
 	var baseline_holds:bool = false
+	var uncovered:Array[StringName] = []
 	if not filling and is_instance_valid( _baseline_seen ) and _baseline_seen == baseline:
 		baseline_holds = true
 		for action_name:StringName in _winner_action:
 			if _baseline_only.has( action_name ) or claimed.has( action_name ):
 				continue
 			if baseline.actions.has( action_name ):
-				baseline_holds = false
-				break
+				uncovered.append( action_name )
 
 	if baseline_holds:
 		# Keep the baseline names claimed so the release scan leaves them.
@@ -680,6 +680,12 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 		for action_name:StringName in covered:
 			@warning_ignore("return_value_discarded")
 			_baseline_only.erase( action_name )
+
+		# These names fell through. The claim sweep has to finish first, or it would drop them from _baseline_only.
+		for action_name:StringName in uncovered:
+			claimed[action_name] = true
+			var baseline_row:InputAction = baseline.actions[action_name]
+			_resolve_name( action_name, baseline_row, true, filling, dirty, true )
 	else:
 		# Fold every baseline name no layer wrote, and remember that set.
 		_baseline_seen = baseline
