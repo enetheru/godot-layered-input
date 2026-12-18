@@ -7,6 +7,7 @@ What a running game loads, through the autoload [[InputManager]].
 | File | Use |
 |------|-----|
 | `systems/custom_input_map.gd` | Defines [[CustomInputMap]], one layer's action table. |
+| `systems/engine_bridge.gd` | Reads and writes a [[CustomInputMap]] against the engine `InputMap` and a project `ConfigFile`. Callers preload it as `EngineBridge`. |
 | `systems/input_action.gd` | Defines [[InputAction]], the deadzone and the events for one action name. |
 | `systems/input_manager.gd` | Defines `_InputManager`, the autoload. The note is [[InputManager]]. |
 | `systems/responder_tree.gd` | The responder tree. It merges the layers and dispatches the four input passes. |

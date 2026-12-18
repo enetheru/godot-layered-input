@@ -32,7 +32,7 @@ The tree keeps one table. `resolve_action` writes a single name into it. A stock
 
 ### Engine
 
-`apply_to_engine` writes each name this map contains onto the engine `InputMap`. A name whose deadzone and event objects are already on the engine is left in place. Any other name is erased and added back from this map. The rest of the engine map stays as the other layers left it. `from_engine` copies the engine map into a new resource. `alias_from_engine` keeps the engine's event objects. The autoload stores that alias at startup. A name no layer wrote is shared from that alias. `apply_action` writes one name, which is how a patch leaves the rest of the engine map alone.
+`EngineBridge` reads and writes a map against the engine `InputMap`. `apply_to_engine` writes each name that map contains. Event objects that already match stay. A different deadzone is written in place. Any other name is erased and added back from the map. The rest of the engine map stays as the other layers left it. `from_engine` copies the engine map into a new resource. `alias_from_engine` keeps the engine's event objects. The first read is kept, so a rebuild cannot recapture the table it just wrote. A name no layer wrote is shared from that read. `apply_action` writes one name, which is how a patch leaves the rest of the engine map alone.
 
 ## Authoring
 

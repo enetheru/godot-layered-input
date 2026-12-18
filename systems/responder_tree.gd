@@ -18,6 +18,9 @@ extends RefCounted
 ## Record script.
 const Responder = preload( "responder.gd" )
 
+## Engine and project-config reads and writes.
+const EngineBridge = preload( "engine_bridge.gd" )
+
 ## Stock root map. Assigned when the caller passes no map.
 const DefaultInputMap:CustomInputMap = preload( "../settings/default_input_map.tres" )
 
@@ -180,7 +183,7 @@ func                        ________OVERRIDES________              ()->void:pass
 ## Creates the active root. [param map] replaces the stock map when set.
 func _init( map:CustomInputMap = null ) -> void:
 	# Before request_rebuild. A later read would see the merged table.
-	var _baseline:CustomInputMap = CustomInputMap.engine_baseline()
+	var _baseline:CustomInputMap = EngineBridge.engine_baseline
 	root._tree = self
 	root.input_map = DefaultInputMap if map == null else map
 	request_rebuild()
@@ -643,7 +646,7 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 		_baseline_only.clear()
 		_baseline_seen = null
 
-	var baseline:CustomInputMap = CustomInputMap.engine_baseline()
+	var baseline:CustomInputMap = EngineBridge.engine_baseline
 	for layer:CustomInputMap in _layers:
 		# Stock and the startup engine map are the rows a later compose must not copy.
 		var share:bool = layer == DefaultInputMap or layer == baseline
@@ -710,7 +713,7 @@ func _compose_names(
 			dirty:Dictionary[StringName, bool] ) -> void:
 	if layers_dirty:
 		_ensure_layers()
-	var baseline:CustomInputMap = CustomInputMap.engine_baseline()
+	var baseline:CustomInputMap = EngineBridge.engine_baseline
 	for action_name:StringName in names:
 		# Layers are stored front first. The first map that owns the name wins.
 		var winner:CustomInputMap = null
@@ -796,7 +799,7 @@ func _write_dirty( dirty:Dictionary[StringName, bool] ) -> void:
 
 	for action_name:StringName in dirty:
 		if effective_map.actions.has( action_name ):
-			effective_map.apply_action( action_name )
+			EngineBridge.apply_action( effective_map, action_name )
 		elif InputMap.has_action( action_name ):
 			InputMap.erase_action( action_name )
 

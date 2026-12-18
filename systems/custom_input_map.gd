@@ -25,15 +25,15 @@ const DEFAULT_DEADZONE:float = 0.2
 ## Larger deadzone for toggle-style actions (engine default for many [code]ui_*[/code]).
 const DEFAULT_TOGGLE_DEADZONE:float = 0.5
 
+## Engine and project-config reads and writes.
+const EngineBridge = preload( "engine_bridge.gd" )
+
 # ██████  ██████   ██████  ██████  ███████ ██████  ████████ ██ ███████ ███████ #
 # ██   ██ ██   ██ ██    ██ ██   ██ ██      ██   ██    ██    ██ ██      ██      #
 # ██████  ██████  ██    ██ ██████  █████   ██████     ██    ██ █████   ███████ #
 # ██      ██   ██ ██    ██ ██      ██      ██   ██    ██    ██ ██           ██ #
 # ██      ██   ██  ██████  ██      ███████ ██   ██    ██    ██ ███████ ███████ #
 func                        ________PROPERTIES_______              ()->void:pass
-
-## Engine map captured at startup, before the first rebuild writes [InputMap].
-static var _engine_baseline:CustomInputMap
 
 ## Instance id of a source action to its duplicated events and the objects they came from.
 static var _dup_events:Dictionary[int, Dictionary] = {}
@@ -502,228 +502,6 @@ func merged( other:CustomInputMap, overwrite:bool = true ) -> CustomInputMap:
 #endregion Clone / Merge
 
 
-#region Engine
-#MARK: Engine
-func                        __Engine_________________              ()->void:pass
-# │ ___           _
-# │| __|_ _  __ _(_)_ _  ___
-# │| _|| ' \/ _` | | ' \/ -_)
-# │|___|_||_\__, |_|_||_\___|
-# ╰─────────|___/──────────────
-
-## Snapshot the current engine [InputMap] into a new resource.
-## Useful when bootstrapping hand-authored `.tres` files from a running session.
-## Events are copied, so a later edit of the snapshot leaves the engine alone.
-static func from_engine() -> CustomInputMap:
-	var new_map:CustomInputMap = CustomInputMap.new()
-	for action_name:StringName in InputMap.get_actions():
-		var _ia:InputAction = new_map.add_action(
-				action_name,
-				InputMap.action_get_deadzone( action_name ),
-				InputMap.action_get_events( action_name ))
-	return new_map
-
-
-## Read the engine [InputMap] and keep its event objects.
-## The startup baseline uses this. [method from_engine] is the copying snapshot.
-static func alias_from_engine() -> CustomInputMap:
-	var rows:Dictionary[StringName, InputAction] = {}
-	for action_name:StringName in InputMap.get_actions():
-		var deadzone:float = InputMap.action_get_deadzone( action_name )
-		var evs:Array[InputEvent] = InputMap.action_get_events( action_name )
-		if evs.is_empty() and is_equal_approx( deadzone, DEFAULT_DEADZONE ):
-			rows[action_name] = null
-			continue
-		rows[action_name] = InputAction.new( deadzone, evs )
-	var new_map:CustomInputMap = CustomInputMap.new()
-	new_map.actions = rows
-	return new_map
-
-
-## The startup engine map. The first call reads [method alias_from_engine].
-## Later calls return that same map, so a rebuild cannot recapture the table it just wrote.
-static func engine_baseline() -> CustomInputMap:
-	if not is_instance_valid( _engine_baseline ):
-		_engine_baseline = alias_from_engine()
-	return _engine_baseline
-
-
-## Push this map into the engine [InputMap] for each action name it contains.
-## [br]When [param merge] is [code]false[/code] (default), each name is erased
-## then re-added from this map (wholesale replace of that name only; other
-## engine actions are left alone).
-## [br]When [param merge] is [code]true[/code], existing engine actions are kept:
-## deadzone is updated from this map, and events are appended only when not
-## already present ([method InputMap.action_has_event]). Null [InputAction]
-## placeholders ensure the action exists with [constant DEFAULT_DEADZONE].
-func apply_to_engine( do_merge:bool = false ) -> void:
-	for action_name:StringName in actions:
-		apply_action( action_name, do_merge )
-
-
-## Writes one name to the engine [InputMap].
-## [br]A name whose deadzone and event objects already match is left in place.
-## Missing names are skipped. [param do_merge] appends events instead of replacing the name.
-func apply_action( action_name:StringName, do_merge:bool = false ) -> void:
-	if not actions.has( action_name ):
-		return
-	var ia:InputAction = actions[action_name]
-	if do_merge:
-		_merge_action_into_engine( action_name, ia )
-		return
-	var matches:bool = false
-	if InputMap.has_action( action_name ):
-		var want_deadzone:float = (
-				ia.deadzone if is_instance_valid( ia ) else DEFAULT_DEADZONE )
-		if is_equal_approx(
-				InputMap.action_get_deadzone( action_name ), want_deadzone ):
-			var live:Array[InputEvent] = InputMap.action_get_events( action_name )
-			if is_instance_valid( ia ):
-				matches = _same_event_objects( ia.events, live )
-			else:
-				matches = live.is_empty()
-	if matches:
-		return
-	if InputMap.has_action( action_name ):
-		InputMap.erase_action( action_name )
-	if not is_instance_valid( ia ):
-		InputMap.add_action( action_name, DEFAULT_DEADZONE )
-		return
-	InputMap.add_action( action_name, ia.deadzone )
-	var evs:Array[InputEvent] = ia.events
-	for i:int in evs.size():
-		var ie:InputEvent = evs[i]
-		if is_instance_valid( ie ):
-			InputMap.action_add_event( action_name, ie )
-
-
-# Keep existing engine events; update deadzone and append missing events.
-func _merge_action_into_engine( action_name:StringName, ia:InputAction ) -> void:
-	var deadzone:float = (
-			ia.deadzone if is_instance_valid( ia ) else DEFAULT_DEADZONE )
-	if not InputMap.has_action( action_name ):
-		InputMap.add_action( action_name, deadzone )
-	else:
-		InputMap.action_set_deadzone( action_name, deadzone )
-	if not is_instance_valid( ia ):
-		return
-	var evs:Array[InputEvent] = ia.events
-	for i:int in evs.size():
-		var ie:InputEvent = evs[i]
-		if not is_instance_valid( ie ):
-			continue
-		if InputMap.action_has_event( action_name, ie ):
-			continue
-		InputMap.action_add_event( action_name, ie )
-
-#endregion Engine
-
-
-#region Project / config
-#MARK: Project / config
-func                        __Project___config_______              ()->void:pass
-#│ ___          _        _       __               __ _
-#│| _ \_ _ ___ (_)___ __| |_    / /  __ ___ _ _  / _(_)__ _
-#│|  _/ '_/ _ \| / -_) _|  _|  / /  / _/ _ \ ' \|  _| / _` |
-#│|_| |_| \___// \___\__|\__| /_/   \__\___/_||_|_| |_\__, |
-#╰───────────|__/─────────────────────────────────────|___/───
-
-## Authoring helper: reload [code]project.godot[/code] [input] into the live
-## [InputMap], then return a [method from_engine] snapshot.
-## [br][b]Side effect:[/b] [method InputMap.load_from_project_settings] clears
-## and rebuilds the engine map. Prefer [method from_engine] when you only need
-## the current map without reloading the project. Not used as a runtime base
-## layer — active maps come from responders.
-static func from_project_settings() -> CustomInputMap:
-	InputMap.load_from_project_settings()
-	return from_engine()
-
-
-## Save to a ConfigFile at [param path] using project.godot [input] shape:
-## each action is one key whose value is
-## [code]{ "deadzone": float, "events": Array[InputEvent] }[/code].
-## [br][param path] is used as given (extension is the caller's choice).
-## [br][color=yellow_green]NOTE[/color]:ConfigFile encoding of InputEvents can
-## drop uncommon properties; prefer [code].tres[/code] for lossless authoring.
-func save_to_config( path:String ) -> Error:
-	assert( not path.is_empty(), "CustomInputMap.save_to_config: empty path" )
-	var cfg:ConfigFile = ConfigFile.new()
-	for action_name:StringName in actions:
-		cfg.set_value(
-				"input",
-				String( action_name ),
-				_action_to_project_dict( actions[action_name] ) )
-	var err:Error = cfg.save( path )
-	if err != OK:
-		push_error(
-				"CustomInputMap.save_to_config: failed for '%s': %s"
-				% [path, error_string( err )] )
-	return err
-
-
-## Load a ConfigFile written by [method save_to_config] (or an [code][input][/code]
-## section in the same dictionary shape as project.godot). Returns null on load error.
-static func create_from_config( path:String ) -> CustomInputMap:
-	assert( not path.is_empty(), "CustomInputMap.create_from_config: empty path" )
-	var cfg:ConfigFile = ConfigFile.new()
-	var err:Error = cfg.load( path )
-	if err != OK:
-		push_error(
-				"CustomInputMap.create_from_config: failed for '%s': %s"
-				% [path, error_string( err )] )
-		return null
-
-	var map:CustomInputMap = CustomInputMap.new()
-	if not cfg.has_section( "input" ):
-		return map
-
-	for key:String in cfg.get_section_keys( "input" ):
-		var value:Variant = cfg.get_value( "input", key )
-		if not ( value is Dictionary ):
-			push_warning(
-					"CustomInputMap.create_from_config: skip key '%s' (expected Dictionary, got %s)"
-					% [key, type_string( typeof( value ) )] )
-			continue
-		var action_dict:Dictionary = value
-		var deadzone:float = action_dict.get( &"deadzone", DEFAULT_DEADZONE )
-		var events:Array[InputEvent] = _events_from_project_variant(
-				action_dict.get( &"events", [] ) )
-		var _ia:InputAction = map.add_action( key, deadzone, events )
-	return map
-
-
-## project.godot-shaped dictionary for one action (null → empty defaults).
-static func _action_to_project_dict( ia:InputAction ) -> Dictionary:
-	var events:Array = []
-	var deadzone:float = DEFAULT_DEADZONE
-	if is_instance_valid( ia ):
-		deadzone = ia.deadzone
-		var evs:Array[InputEvent] = ia.events
-		for i:int in evs.size():
-			var ie:InputEvent = evs[i]
-			if is_instance_valid( ie ):
-				events.append( ie )
-	return {
-		"deadzone": deadzone,
-		"events": events,
-	}
-
-
-## Coerce ConfigFile / project [code]events[/code] value into typed InputEvents.
-static func _events_from_project_variant( raw:Variant ) -> Array[InputEvent]:
-	var out:Array[InputEvent] = []
-	if not ( raw is Array ):
-		return out
-	for item:Variant in raw:
-		if item is InputEvent:
-			var ie:InputEvent = item
-			if is_instance_valid( ie ):
-				out.append( ie )
-	return out
-
-#endregion Project / config
-
-
 #                 ████████  ██████   ██████  ██      ███████                   #
 #                    ██    ██    ██ ██    ██ ██      ██                        #
 #                    ██    ██    ██ ██    ██ ██      ███████                   #
@@ -734,5 +512,5 @@ func                        __________TOOLS__________              ()->void:pass
 @export_category("Tools")
 @export_tool_button('Copy Project+Engine Map')
 var export_engine_map:Callable = func() -> void:
-	var engine_map:CustomInputMap = from_engine()
+	var engine_map:CustomInputMap = EngineBridge.from_engine()
 	merge( engine_map )

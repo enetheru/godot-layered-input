@@ -22,6 +22,9 @@ extends PanelContainer
 ## Default pixel size for [TreeItem] buttons (layout uses texture size as-is).
 const TREE_BUTTON_SIZE:Vector2i = Vector2i( 16, 16 )
 
+## Engine and project-config reads and writes.
+const EngineBridge = preload( "../systems/engine_bridge.gd" )
+
 ## Tree item button ids for add / edit / remove actions and events.
 enum ItemButton {
 	ADD_EVENT,
@@ -92,7 +95,7 @@ func                        ________PROPERTIES_______              ()->void:pass
 @export var edit_map:CustomInputMap
 
 ## When true, after writing to the target map, also call
-## [method CustomInputMap.apply_to_engine]. Prefer rebuild via InputManager instead.
+## [code]EngineBridge.apply_to_engine[/code]. Prefer rebuild via InputManager instead.
 @export var apply_edit_map_to_engine:bool = false
 
 ## Preferred minimum height when hosted as an editor bottom panel.
@@ -1568,7 +1571,7 @@ func _host_refresh(
 	if map == null:
 		return
 	if apply_edit_map_to_engine and not Engine.is_editor_hint():
-		map.apply_to_engine()
+		EngineBridge.apply_to_engine( map )
 	# Runtime only: rebuild merged engine map when we edited the live root layer.
 	if not resource_edit_mode and not Engine.is_editor_hint():
 		var rr:Object = _get_responder_root()
