@@ -69,7 +69,7 @@ var _walks:Dictionary[StringName, Array] = {
 	&"_unhandled_input": unhandled_input_walk,
 }
 
-# Callables in the same order as [member _walks]. A pass copies this list instead of reading each record.
+# Callables in the same order as [member _walks]. A pass reads this list. A write during the pass replaces the array.
 var _input_calls:Array[Callable] = []
 var _shortcut_input_calls:Array[Callable] = []
 var _unhandled_key_input_calls:Array[Callable] = []
@@ -80,6 +80,22 @@ var _calls:Dictionary[StringName, Array] = {
 	&"_shortcut_input": _shortcut_input_calls,
 	&"_unhandled_key_input": _unhandled_key_input_calls,
 	&"_unhandled_input": _unhandled_input_calls,
+}
+
+# Generation of each call array. A write while a pass holds that generation replaces the array and bumps this.
+var _call_gen:Dictionary[StringName, int] = {
+	&"_input": 0,
+	&"_shortcut_input": 0,
+	&"_unhandled_key_input": 0,
+	&"_unhandled_input": 0,
+}
+
+# Generations a pass is still reading. The matching write copies instead of editing that array.
+var _live_gens:Dictionary[StringName, Array] = {
+	&"_input": [],
+	&"_shortcut_input": [],
+	&"_unhandled_key_input": [],
+	&"_unhandled_input": [],
 }
 
 # >=================================[ Layers ]=================================<
@@ -217,13 +233,37 @@ func                        __Walks__________________              ()->void:pass
 # │  \_/\_/\__,_|_|_\_\/__/
 # ╰─────────────────────────
 
+# A pass reads the stored array. A write while that generation is live copies first, then edits the copy.
+# The dictionary value is an untyped Array. Assigning duplicate() into Array[Callable] throws.
+func _writable_calls( slot:StringName ) -> Array:
+	var live:Array = _live_gens[slot]
+	var gen:int = _call_gen[slot]
+	if not live.has( gen ):
+		return _calls[slot]
+
+	var fresh:Array[Callable] = []
+	fresh.assign( _calls[slot] )
+	_calls[slot] = fresh
+	_call_gen[slot] = gen + 1
+	match slot:
+		&"_input":
+			_input_calls = fresh
+		&"_shortcut_input":
+			_shortcut_input_calls = fresh
+		&"_unhandled_key_input":
+			_unhandled_key_input_calls = fresh
+		&"_unhandled_input":
+			_unhandled_input_calls = fresh
+	return fresh
+
+
 ## An insertion has no stored index, so these walks are collected again.
 ## Last child is visited first, then the record, which is the order a pass reads.
 ## Each stored array is cleared and filled in place.
 func rebuild_walks( slots:Dictionary[StringName,bool] ) -> void:
 	for slot:StringName in slots.keys():
 		_walks[slot].clear()
-		_calls[slot].clear()
+		_writable_calls( slot ).clear()
 
 	_collect_walks( root, slots )
 	passes_changed.emit()
@@ -244,11 +284,11 @@ func rebuild_record( record:Responder ) -> void:
 
 
 ## remove_responder has already cleared _tree on the detached branch.
-## Survivors stay in the stored order. The array object stays the one the passes hold.
+## Survivors stay in the stored order. A pass already reading this slot keeps that call array.
 func drop_unlinked( slots:Dictionary[StringName, bool] ) -> void:
 	for slot:StringName in slots.keys():
 		var walk:Array[Responder] = _walks[slot]
-		var calls:Array = _calls[slot]
+		var calls:Array = _writable_calls( slot )
 		var write:int = 0
 		for index:int in walk.size():
 			var record:Responder = walk[index]
@@ -274,17 +314,17 @@ func erase_from_walk( record:Responder, slot:StringName ) -> void:
 		return
 
 	walk.remove_at( index )
-	_calls[slot].remove_at( index )
+	_writable_calls( slot ).remove_at( index )
 	passes_changed.emit()
 
 
-## The record keeps its place. A rebind writes the callable the next pass will copy.
+## The record keeps its place. A rebind writes the callable the next pass will read.
 func replace_call( record:Responder, slot:StringName, value:Callable ) -> void:
 	var index:int = _walks[slot].find( record )
 	if index < 0:
 		return
 
-	_calls[slot][index] = value
+	_writable_calls( slot )[index] = value
 
 
 # _rebuild_walks calls this after the destination walks are clear.
@@ -841,16 +881,20 @@ func dispatch( slot:StringName, viewport:Viewport, event:InputEvent ) -> void:
 	if not delivering:
 		await wait_input()
 
-	# Copied at the start. A handler may edit the tree, and this event still calls the callables that were in front.
-	# The dictionary value is an untyped Array. Assigning duplicate() into Array[Callable] throws.
-	var calls:Array[Callable] = []
-	calls.assign( _calls[slot] )
+	# The cached array is the snapshot. A write during this pass replaces it, so this event keeps these callables.
+	var calls:Array = _calls[slot]
+	var live:Array = _live_gens[slot]
+	var gen:int = _call_gen[slot]
+	live.append( gen )
 	for cb:Callable in calls:
 		if not cb.is_valid():
 			continue
 
 		await cb.call( event )
 		if viewport.is_input_handled():
-			return
+			break
+
+	# This pass may return before a pass it started. Release this generation, not whichever is on top.
+	live.remove_at( live.rfind( gen ) )
 
 #endregion Dispatch
