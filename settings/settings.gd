@@ -219,6 +219,7 @@ func                        ________OVERRIDES________              ()->void:pass
 
 static func _static_init() -> void:
 	if VERSION_CHECK_ENABLED and online_version.is_empty():
+		@warning_ignore("missing_await")
 		version_check()
 
 

@@ -23,37 +23,48 @@ const Responder = preload( "responder.gd" )
 # ██      ██   ██  ██████  ██      ███████ ██   ██    ██    ██ ███████ ███████ #
 func                        ________PROPERTIES_______              ()->void:pass
 
-## CustomInputMap this responder contributes.
-var input_map:CustomInputMap:
-	set = set_input_map
-
 ## Process flag. Walk membership and [method contributes_map] read it.
 var active:bool = true:
 	set = set_active
 
+## CustomInputMap this responder contributes.
+var input_map:CustomInputMap:
+	set = set_input_map
+
 ## Callable for the pass before the GUI. It takes the [InputEvent].
 ## An empty callable stays off that walk. Filling it rebuilds the walk.
 ## Clearing it erases this record.
-var _input:Callable:
+var input:Callable:
 	set = set_input_callback
 
 ## Callable for the pass after the GUI for a key, a shortcut, or a joypad button.
 ## An empty callable stays off that walk. Filling it rebuilds the walk.
 ## Clearing it erases this record.
-var _shortcut_input:Callable:
+var shortcut_input:Callable:
 	set = set_shortcut_input
 
 ## Callable for a key still unhandled after the shortcut pass.
 ## An empty callable stays off that walk. Filling it rebuilds the walk.
 ## Clearing it erases this record.
-var _unhandled_key_input:Callable:
+var unhandled_key_input:Callable:
 	set = set_unhandled_key_input
 
 ## Callable for an event still left after the key pass.
 ## An empty callable stays off that walk. Filling it rebuilds the walk.
 ## Clearing it erases this record.
-var _unhandled_input:Callable:
+var unhandled_input:Callable:
 	set = set_unhandled_input
+
+## Responder this one is linked under. The root keeps this empty.
+var parent:Responder
+
+## Child responders, first to last. [method add_responder] appends.
+var children:Array[Responder] = []
+
+# >=============================[ Internal ]=============================<
+
+# Tree that stores the walks while this record is linked there.
+var _tree:ResponderTree
 
 # Slot name to the callable stored for that pass.
 # Each setter writes the same value it stores, and a linked record updates the cached copy.
@@ -63,16 +74,6 @@ var _callbacks:Dictionary[StringName, Callable] = {
 	&"_unhandled_key_input": Callable(),
 	&"_unhandled_input": Callable(),
 }
-
-## Responder this one is linked under. The root keeps this empty.
-var parent:Responder
-
-## Child responders, first to last. [method add_responder] appends.
-var children:Array[Responder] = []
-
-## Tree that stores the walks while this record is linked there.
-var _tree:ResponderTree
-
 
 #         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
 #         ████  ████ ██         ██    ██   ██ ██    ██ ██   ██ ██              #
@@ -173,45 +174,45 @@ func set_active( value:bool ) -> void:
 
 ## Writes [param value]. Gaining the input callable rebuilds that walk. Losing it erases this record.
 func set_input_callback( value:Callable ) -> void:
-	if _input == value:
+	if input == value:
 		return
 
-	var was_filled:bool = _input.is_valid()
-	_input = value
-	var now_filled:bool = _input.is_valid()
+	var was_filled:bool = input.is_valid()
+	input = value
+	var now_filled:bool = input.is_valid()
 	_write_callback( &"_input", was_filled, now_filled, value )
 
 
 ## Writes [param value]. Gaining the shortcut callable rebuilds that walk. Losing it erases this record.
 func set_shortcut_input( value:Callable ) -> void:
-	if _shortcut_input == value:
+	if shortcut_input == value:
 		return
 
-	var was_filled:bool = _shortcut_input.is_valid()
-	_shortcut_input = value
-	var now_filled:bool = _shortcut_input.is_valid()
+	var was_filled:bool = shortcut_input.is_valid()
+	shortcut_input = value
+	var now_filled:bool = shortcut_input.is_valid()
 	_write_callback( &"_shortcut_input", was_filled, now_filled, value )
 
 
 ## Writes [param value]. Gaining the key callable rebuilds that walk. Losing it erases this record.
 func set_unhandled_key_input( value:Callable ) -> void:
-	if _unhandled_key_input == value:
+	if unhandled_key_input == value:
 		return
 
-	var was_filled:bool = _unhandled_key_input.is_valid()
-	_unhandled_key_input = value
-	var now_filled:bool = _unhandled_key_input.is_valid()
+	var was_filled:bool = unhandled_key_input.is_valid()
+	unhandled_key_input = value
+	var now_filled:bool = unhandled_key_input.is_valid()
 	_write_callback( &"_unhandled_key_input", was_filled, now_filled, value )
 
 
 ## Writes [param value]. Gaining the unhandled callable rebuilds that walk. Losing it erases this record.
 func set_unhandled_input( value:Callable ) -> void:
-	if _unhandled_input == value:
+	if unhandled_input == value:
 		return
 
-	var was_filled:bool = _unhandled_input.is_valid()
-	_unhandled_input = value
-	var now_filled:bool = _unhandled_input.is_valid()
+	var was_filled:bool = unhandled_input.is_valid()
+	unhandled_input = value
+	var now_filled:bool = unhandled_input.is_valid()
 	_write_callback( &"_unhandled_input", was_filled, now_filled, value )
 
 
@@ -250,16 +251,16 @@ func _retarget_walk( slot:StringName, now_filled:bool ) -> void:
 
 # The record stays linked. Each filled slot loses this one member.
 func _erase_filled_walks() -> void:
-	if _input.is_valid():
+	if input.is_valid():
 		_tree.erase_from_walk( self, &"_input" )
 
-	if _shortcut_input.is_valid():
+	if shortcut_input.is_valid():
 		_tree.erase_from_walk( self, &"_shortcut_input" )
 
-	if _unhandled_key_input.is_valid():
+	if unhandled_key_input.is_valid():
 		_tree.erase_from_walk( self, &"_unhandled_key_input" )
 
-	if _unhandled_input.is_valid():
+	if unhandled_input.is_valid():
 		_tree.erase_from_walk( self, &"_unhandled_input" )
 
 
