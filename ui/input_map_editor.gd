@@ -35,6 +35,12 @@ enum ItemButton {
 	REVERT_ACTION,
 }
 
+## Drag payload kind stored at [code]&"input_type"[/code].
+enum InputType {
+	ACTION,
+	EVENT,
+}
+
 ## Main action map [Tree] columns.
 enum Column {
 	ACTION = 0,
@@ -62,7 +68,7 @@ enum OperationMode {
 ## One row in the action list (mirrors ActionMapEditor::ActionInfo).
 class ActionInfo:
 	var name:String = ""
-	## [code]{"events": Array[InputEvent], "deadzone": float}[/code]
+	## [code]{&"events": Array[InputEvent], &"deadzone": float}[/code]
 	var action:Dictionary = {}
 	var has_initial:bool = false
 	var action_initial:Dictionary = {}
@@ -381,7 +387,7 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 			var action_events:Array = action.get( &"events", [] )
 			var events:Array = action_events.duplicate()
 			events.remove_at(event_index)
-			action["events"] = events
+			action[&"events"] = events
 			action_edited.emit(action_name, action)
 
 		ItemButton.REVERT_ACTION:
@@ -1298,10 +1304,10 @@ func _get_drag_data_fw( at_position:Vector2 ) -> Variant:
 
 	var drag_data:Dictionary = {}
 	if selected.has_meta(&"__action"):
-		drag_data["input_type"] = "action"
+		drag_data[&"input_type"] = InputType.ACTION
 	if selected.has_meta(&"__event"):
-		drag_data["input_type"] = "event"
-	drag_data["source"] = selected.get_instance_id()
+		drag_data[&"input_type"] = InputType.EVENT
+	drag_data[&"source"] = selected.get_instance_id()
 	action_tree.set_drop_mode_flags(Tree.DROP_MODE_INBETWEEN)
 	return drag_data
 
@@ -1309,7 +1315,7 @@ func _get_drag_data_fw( at_position:Vector2 ) -> Variant:
 func _can_drop_data_fw( at_position:Vector2, data:Variant ) -> bool:
 	if typeof(data) != TYPE_DICTIONARY: return false
 	var d:Dictionary = data
-	if not d.has("input_type"): return false
+	if not d.has( &"input_type" ): return false
 	var source_id:int = d.get( &"source", 0 )
 	var source:TreeItem = instance_from_id(source_id)
 	var selected:TreeItem = action_tree.get_selected()
@@ -1324,10 +1330,10 @@ func _can_drop_data_fw( at_position:Vector2, data:Variant ) -> bool:
 	if _map_from_item(selected) != _map_from_item(item):
 		return false
 
-	if d["input_type"] == "action" and item.has_meta(&"__event"):
+	if d[&"input_type"] == InputType.ACTION and item.has_meta(&"__event"):
 		return false
 
-	if d["input_type"] == "event" and item.get_parent() != selected.get_parent():
+	if d[&"input_type"] == InputType.EVENT and item.get_parent() != selected.get_parent():
 		return false
 
 	return true
@@ -1346,13 +1352,13 @@ func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 	var drop_above:bool = drop_section == -1
 	var d:Dictionary = data
 
-	if d["input_type"] == "action":
+	if d[&"input_type"] == InputType.ACTION:
 		_set_mutation_context(selected)
 		var relative_to:String = target.get_meta(&"__name")
 		var action_name:String = selected.get_meta(&"__name")
 		action_reordered.emit(action_name, relative_to, drop_above)
 
-	elif d["input_type"] == "event":
+	elif d[&"input_type"] == InputType.EVENT:
 		_set_mutation_context(selected.get_parent())
 		var current_index:int = selected.get_meta(&"__index")
 		var target_index:int = target.get_meta(&"__index")
@@ -1372,7 +1378,7 @@ func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 					new_events.append(events[current_index])
 			else:
 				new_events.append(events[i])
-		new_action["events"] = new_events
+		new_action[&"events"] = new_events
 		action_edited.emit(selected.get_parent().get_meta(&"__name"), new_action)
 
 #endregion Drag Drop
