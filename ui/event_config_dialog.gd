@@ -340,7 +340,7 @@ func set_allowed_input_types( type_masks:int ) -> void:
 ## Open centered to edit [param event], or blank when [param event] is null.
 ## [param current_action_name] is shown in the window title when non-empty.
 ## [param current_action] should be
-## [code]{"events": Array, "deadzone": float}[/code] so the dialog can flag
+## [code]{&"events": Array, &"deadzone": float}[/code] so the dialog can flag
 ## duplicates against other bindings on the same action (the event being edited
 ## is excluded from that list).
 func popup_and_configure(

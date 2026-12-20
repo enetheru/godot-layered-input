@@ -279,7 +279,7 @@ static func from_project_settings() -> CustomInputMap:
 
 ## Save [param map] to a ConfigFile at [param path] using project.godot [input] shape:
 ## each action is one key whose value is
-## [code]{ "deadzone": float, "events": Array[InputEvent] }[/code].
+## [code]{ &"deadzone": float, &"events": Array[InputEvent] }[/code].
 ## [br][param path] is used as given (extension is the caller's choice).
 ## [br][color=yellow_green]NOTE[/color]:ConfigFile encoding of InputEvents can
 ## drop uncommon properties; prefer [code].tres[/code] for lossless authoring.
@@ -343,8 +343,8 @@ static func _action_to_project_dict( ia:InputAction ) -> Dictionary:
 			if is_instance_valid( ie ):
 				events.append( ie )
 	return {
-		"deadzone": deadzone,
-		"events": events,
+		&"deadzone": deadzone,
+		&"events": events,
 	}
 
 

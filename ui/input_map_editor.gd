@@ -23,7 +23,8 @@ extends PanelContainer
 const TREE_BUTTON_SIZE:Vector2i = Vector2i( 16, 16 )
 
 ## Engine and project-config reads and writes.
-const EngineBridge = preload( "../systems/engine_bridge.gd" )
+const EngineBridge = preload("uid://bkqh3nybt1imu")
+
 
 ## Tree item button ids for add / edit / remove actions and events.
 enum ItemButton {
@@ -156,14 +157,19 @@ func                        _________SIGNALS_________              ()->void:pass
 
 ## New action name added to the active map.
 signal action_added( name:String )
+
 ## Action [param name] mutated; [param new_action] is a snapshot dict.
 signal action_edited( name:String, new_action:Dictionary )
+
 ## Action [param name] removed from the map.
 signal action_removed( name:String )
+
 ## Action renamed from [param old_name] to [param new_name].
 signal action_renamed( old_name:String, new_name:String )
+
 ## Drag reorder: [param action_name] placed relative to [param relative_to].
 signal action_reordered( action_name:String, relative_to:String, before:bool )
+
 ## Emitted after the target [CustomInputMap] is mutated (for editor dirty/save).
 signal resource_modified( map:CustomInputMap )
 
@@ -247,6 +253,7 @@ func _on_action_edited() -> void:
 	var ti:TreeItem = action_tree.get_edited()
 	if ti == null or not _item_is_editable(ti):
 		return
+
 	_set_mutation_context(ti)
 	var col:int = action_tree.get_edited_column()
 	if col == Column.ACTION:
@@ -254,16 +261,20 @@ func _on_action_edited() -> void:
 		var old_name:String = ti.get_meta( &"__name" )
 		if new_name == old_name:
 			return
+
 		if new_name.is_empty():
 			ti.set_text( Column.ACTION, old_name )
 			show_message( "Action name cannot be empty." )
 			return
+
 		var name_check:Dictionary = _check_new_action_name( new_name )
 		if name_check[&"code"] != ActionNameError.OK:
 			ti.set_text( Column.ACTION, old_name )
 			show_message( str(name_check[&"message"]) )
 			return
+
 		action_renamed.emit( old_name, new_name )
+
 	elif col == Column.DEADZONE:
 		# Mutate the live InputAction only — do not rebuild events or replace the
 		# resource (that collapses the Inspector's expanded action view).
@@ -271,10 +282,9 @@ func _on_action_edited() -> void:
 		var map:CustomInputMap = _get_mutation_map()
 		if map == null:
 			return
+
 		_host_mutating = true
-		map.set_action_deadzone(
-				StringName( action_name ),
-				ti.get_range( Column.DEADZONE ) )
+		map.set_action_deadzone( action_name, ti.get_range( Column.DEADZONE ) )
 		_host_refresh( map, false )
 
 
@@ -282,6 +292,7 @@ func _on_tree_item_selected() -> void:
 	var item:TreeItem = action_tree.get_selected()
 	if item == null:
 		return
+
 	_set_mutation_context(item)
 
 
@@ -292,16 +303,19 @@ func _on_event_config_confirmed( event:InputEvent ) -> void:
 	if event == null:
 		show_message( "No input event was configured." )
 		return
+
 	if _current_action_name.is_empty():
 		show_message( "No action selected for this event." )
 		return
+
 	var map:CustomInputMap = _get_mutation_map()
 	if map == null:
 		show_message( "No CustomInputMap is open to receive this event." )
 		return
+
 	# Apply on the map directly (same end state as action_edited host path).
 	# Avoids dictionary key / meta aliasing issues between the tree and the resource.
-	var key:StringName = StringName( _current_action_name )
+	var key:StringName = _current_action_name
 	var stored:InputEvent = event.duplicate()
 	_host_mutating = true
 	if _current_action_event_index < 0:
@@ -323,6 +337,7 @@ func                        __Tree_Item_Events_______              ()->void:pass
 func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:int ) -> void:
 	if mouse_button != MOUSE_BUTTON_LEFT:
 		return
+
 	if item == null:
 		return
 
@@ -330,6 +345,7 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 		ItemButton.ADD_EVENT:
 			if not _item_is_editable(item):
 				return
+
 			_set_mutation_context(item)
 			_current_action = item.get_meta(&"__action")
 			_current_action_name = item.get_meta(&"__name")
@@ -339,6 +355,7 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 		ItemButton.EDIT_EVENT:
 			if not _item_is_editable(item):
 				return
+
 			var parent:TreeItem = item.get_parent()
 			_set_mutation_context(parent)
 			_current_action = parent.get_meta(&"__action")
@@ -351,19 +368,21 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 		ItemButton.REMOVE_ACTION:
 			if not _item_is_editable(item):
 				return
+
 			_set_mutation_context(item)
 			action_removed.emit(item.get_meta(&"__name"))
 
 		ItemButton.REMOVE_EVENT:
 			if not _item_is_editable(item):
 				return
+
 			var parent:TreeItem = item.get_parent()
 			_set_mutation_context(parent)
 			var parent_action:Dictionary = parent.get_meta(&"__action")
 			var action:Dictionary = parent_action.duplicate(true)
 			var action_name:String = parent.get_meta(&"__name")
 			var event_index:int = item.get_meta(&"__index")
-			var action_events:Array = action.get("events", [])
+			var action_events:Array = action.get( &"events", [] )
 			var events:Array = action_events.duplicate()
 			events.remove_at(event_index)
 			action["events"] = events
@@ -372,9 +391,11 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 		ItemButton.REVERT_ACTION:
 			if not _item_is_editable(item):
 				return
+
 			if not item.has_meta(&"__action_initial"):
 				push_error("Revert requested without __action_initial meta.")
 				return
+
 			_set_mutation_context(item)
 			var initial:Dictionary = item.get_meta(&"__action_initial")
 			var action:Dictionary = initial.duplicate(true)
@@ -386,11 +407,14 @@ func _on_tree_item_activated() -> void:
 	var item:TreeItem = action_tree.get_selected()
 	if item == null or not item.has_meta(&"__event"):
 		return
+
 	if not _item_is_editable(item):
 		return
+
 	_on_tree_button_pressed(item, 2, ItemButton.EDIT_EVENT, MOUSE_BUTTON_LEFT)
 
 #endregion Tree Item Events
+
 
 #region Host Actions
 #MARK: Host Actions
@@ -404,48 +428,52 @@ func                        __Host_Actions___________              ()->void:pass
 func _on_host_action_added( action_name:String ) -> void:
 	if operation_mode == OperationMode.MONITOR:
 		return
+
 	var map:CustomInputMap = _get_mutation_map()
 	if map == null:
 		return
+
 	# Suppress panel refresh while map methods emit_changed (Inspector still updates).
 	_host_mutating = true
 	# Name-only placeholder (null def) until events / non-default deadzone exist.
-	map.ensure_action_name( StringName( action_name ) )
+	map.ensure_action_name( action_name )
 	_host_refresh( map, true )
 
 
 func _on_host_action_edited( action_name:String, new_action:Dictionary ) -> void:
 	if operation_mode == OperationMode.MONITOR:
 		return
+
 	var map:CustomInputMap = _get_mutation_map()
 	if map == null:
 		return
-	var key:StringName = StringName( action_name )
-	var deadzone:float = new_action.get(
-			&"deadzone",
-			new_action.get( &"deadzone", EngineBridge.default_deadzone ) )
-	var event_list:Array = new_action.get(
-			&"events",
-			new_action.get( &"events", [] ) )
+
+	var key:StringName = action_name
+	var deadzone:float = new_action.get( &"deadzone", new_action.get( &"deadzone", EngineBridge.default_deadzone ) )
+	var event_list:Array = new_action.get( &"events", new_action.get( &"events", [] ) )
 	var wanted:Array[InputEvent] = []
 	for v:Variant in event_list:
 		var ev:InputEvent = v
 		if ev != null:
 			wanted.append( ev )
+
 	_host_mutating = true
 	var current_row:InputAction = map.actions.get( key )
 	var current:Array[InputEvent] = current_row.events if current_row != null else []
 	var had_events:bool = not current.is_empty()
+
 	# Keep the same InputAction instance so the Inspector does not collapse.
 	var ia:InputAction = map.ensure_action( key, deadzone )
 	if not is_equal_approx( ia.deadzone, deadzone ):
 		ia.deadzone = deadzone
+
 	if not _event_arrays_equal( current, wanted ):
 		ia.clear_events()
 		for src:InputEvent in wanted:
 			var ie:InputEvent = src.duplicate()
 			if ie != null:
 				ia.add_event( ie )
+
 	# Only the panel dropping the *last* event (at default deadzone) clears the
 	# def. Empty InputActions authored in the Inspector stay as resources.
 	var dematerialized:bool = false
@@ -457,22 +485,26 @@ func _on_host_action_edited( action_name:String, new_action:Dictionary ) -> void
 func _on_host_action_removed( action_name:String ) -> void:
 	if operation_mode == OperationMode.MONITOR:
 		return
+
 	var map:CustomInputMap = _get_mutation_map()
 	if map == null:
 		return
+
 	_host_mutating = true
-	map.erase_action( StringName( action_name ) )
+	map.erase_action( action_name )
 	_host_refresh( map, true )
 
 
 func _on_host_action_renamed( old_name:String, new_name:String ) -> void:
 	if operation_mode == OperationMode.MONITOR:
 		return
+
 	var map:CustomInputMap = _get_mutation_map()
 	if map == null:
 		return
+
 	_host_mutating = true
-	map.rename_action( StringName( old_name ), StringName( new_name ) )
+	map.rename_action( old_name, new_name )
 	_host_refresh( map, true )
 
 
@@ -482,19 +514,22 @@ func _on_host_action_reordered(
 			before:bool ) -> void:
 	if operation_mode == OperationMode.MONITOR:
 		return
+
 	var map:CustomInputMap = _get_mutation_map()
 	if map == null:
 		return
+
 	var keys:Array[StringName] = map.actions.keys()
-	var from_i:int = keys.find( StringName( action_name ) )
-	var to_i:int = keys.find( StringName( relative_to ) )
+	var from_i:int = keys.find( action_name )
+	var to_i:int = keys.find( relative_to )
 	if from_i < 0 or to_i < 0 or from_i == to_i:
 		return
 	var moved:StringName = keys[from_i]
 	keys.remove_at( from_i )
-	to_i = keys.find( StringName( relative_to ) )
+	to_i = keys.find( relative_to )
 	if to_i < 0:
 		return
+
 	if not before:
 		to_i += 1
 	@warning_ignore( "return_value_discarded" )
@@ -517,6 +552,7 @@ func _on_input_map_changed( _effective:CustomInputMap ) -> void:
 func _on_open_map_changed() -> void:
 	if _host_mutating or _refreshing:
 		return
+
 	refresh()
 	# Dictionary add/remove may introduce new InputAction instances — re-bind
 	# after this signal returns (do not disconnect mid-emit).
@@ -580,6 +616,7 @@ func _ready() -> void:
 	if resource_edit_mode or operation_mode == OperationMode.EDITOR:
 		if resource_edit_mode:
 			_apply_mode_ui()
+
 	# Runtime only: follow InputManager merges. Never touch the autoload in the
 	# editor — on plugin disable it can still pass is_instance_valid as a proxy
 	# without the real script/signals, which errors on .input_map_changed.
@@ -596,6 +633,7 @@ func _exit_tree() -> void:
 	_disconnect_open_map_changed_signals()
 	if Engine.is_editor_hint():
 		return
+
 	if is_instance_valid(input_manager):
 		if input_manager.input_map_changed.is_connected(_on_input_map_changed):
 			input_manager.input_map_changed.disconnect(_on_input_map_changed)
@@ -613,8 +651,10 @@ func                        _________METHODS_________              ()->void:pass
 func refresh() -> void:
 	if _refreshing:
 		return
+
 	if not is_instance_valid(action_tree):
 		return
+
 	_refreshing = true
 	# Always clear the flag — a mid-refresh error must not permanently freeze the tree.
 	_refresh_tree()
@@ -690,34 +730,35 @@ func _refresh_tree() -> void:
 		var parent:TreeItem = root
 		if multi_section or not _show_root:
 			parent = _make_section_item(root, "Loaded Actions (read-only)", &"section_loaded")
-		var responder_root:Object = _get_responder_root()
-		if responder_root != null:
+		if Engine.is_editor_hint() \
+		or not is_instance_valid( input_manager ) \
+		or not is_instance_valid( input_manager.tree ):
+			var empty:TreeItem = action_tree.create_item(parent)
+			empty.set_text( Column.ACTION, "(InputManager responder action_tree not available)" )
+			empty.set_selectable( Column.ACTION, false )
+		else:
 			_populate_responder_branch(
 					parent,
-					responder_root,
+					input_manager.tree.root,
 					"loaded",
 					collapsed,
 					selected_key,
 					selected_col
 			)
-		else:
-			var empty:TreeItem = action_tree.create_item(parent)
-			empty.set_text( Column.ACTION, "(InputManager responder action_tree not available)" )
-			empty.set_selectable( Column.ACTION, false )
 
 
 func _populate_open_map_roots(
-		root:TreeItem,
-		collapsed:Dictionary,
-		selected_key:String,
-		selected_col:int
-) -> void:
+			root:TreeItem,
+			collapsed:Dictionary,
+			selected_key:String,
+			selected_col:int ) -> void:
 	var maps:Array[CustomInputMap] = _get_open_maps()
 	if maps.is_empty():
 		var empty:TreeItem = action_tree.create_item(root)
 		empty.set_text( Column.ACTION, "(no CustomInputMap selected)" )
 		empty.set_selectable( Column.ACTION, false )
 		return
+
 	for map:CustomInputMap in maps:
 		if map == null:
 			continue
@@ -753,6 +794,7 @@ func load_from_custom_map( map:CustomInputMap, _builtins_prefix:String = "ui_" )
 func set_operation_mode( mode:OperationMode ) -> void:
 	if operation_mode == mode:
 		return
+
 	operation_mode = mode
 	match operation_mode:
 		OperationMode.EDITOR:
@@ -798,6 +840,7 @@ func configure_for_resource( map:CustomInputMap ) -> void:
 func open_map( map:CustomInputMap ) -> void:
 	if map == null:
 		return
+
 	resource_edit_mode = true
 	operation_mode = OperationMode.EDITOR
 	if not open_maps.has(map):
@@ -833,10 +876,13 @@ func _apply_mode_ui() -> void:
 	if toggles is CanvasItem:
 		# EDITOR resource tooling: hide toggles. MONITOR: show effective/loaded.
 		(toggles as CanvasItem).visible = (operation_mode == OperationMode.MONITOR)
+
 	if is_instance_valid(root_cb):
 		root_cb.set_pressed_no_signal(_show_root)
+
 	if is_instance_valid(effective_cb):
 		effective_cb.set_pressed_no_signal(_show_effective)
+
 	if is_instance_valid(loaded_cb):
 		loaded_cb.set_pressed_no_signal(_show_loaded)
 
@@ -938,6 +984,7 @@ func _should_display_action( action_name:String, events:Array ) -> bool:
 			if ev != null and ev.is_match( search_ev, true ):
 				event_match = true
 				break
+
 	var name_filter:String = filter_name_le.text.strip_edges()
 	return event_match and (
 			name_filter.is_empty() or name_filter.is_subsequence_ofn( action_name ) )
@@ -1001,6 +1048,7 @@ func _make_map_root_item(
 func _apply_map_root_collapsed( map_item:TreeItem, collapsed:Dictionary ) -> void:
 	if map_item == null:
 		return
+
 	var select_key:String = str( map_item.get_meta( &"__select_key", "" ) )
 	# File roots default to expanded so nested actions are never hidden on first open.
 	map_item.collapsed = collapsed.get(select_key, false)
@@ -1009,16 +1057,20 @@ func _apply_map_root_collapsed( map_item:TreeItem, collapsed:Dictionary ) -> voi
 func _map_display_path( map:CustomInputMap ) -> String:
 	if map == null:
 		return "(no map)"
+
 	if not map.resource_path.is_empty():
 		return map.resource_path
+
 	if not map.resource_name.is_empty():
 		return "%s (unsaved)" % map.resource_name
+
 	return "(unsaved CustomInputMap)"
 
 
 func _collect_collapsed( item:TreeItem, out:Dictionary ) -> void:
 	if item == null:
 		return
+
 	if item.collapsed and item.has_meta(&"__select_key"):
 		out[item.get_meta(&"__select_key")] = true
 	var child:TreeItem = item.get_first_child()
@@ -1032,17 +1084,17 @@ func _item_is_editable( item:TreeItem ) -> bool:
 
 
 func _populate_map_actions(
-		parent:TreeItem,
-		map:CustomInputMap,
-		editable:bool,
-		key_prefix:String,
-		collapsed:Dictionary,
-		selected_key:String,
-		selected_col:int,
-		owner_map:CustomInputMap = null
-) -> void:
+			parent:TreeItem,
+			map:CustomInputMap,
+			editable:bool,
+			key_prefix:String,
+			collapsed:Dictionary,
+			selected_key:String,
+			selected_col:int,
+			owner_map:CustomInputMap = null ) -> void:
 	if parent == null:
 		return
+
 	if map == null:
 		var empty:TreeItem = action_tree.create_item(parent)
 		empty.set_text( Column.ACTION, "(no map)" )
@@ -1067,6 +1119,7 @@ func _populate_map_actions(
 				events.append( ev )
 		if not _should_display_action( String( action_name ), events ):
 			continue
+
 		var info:ActionInfo = ActionInfo.new()
 		info.name = String( action_name )
 		var shown_deadzone:float = (
@@ -1089,30 +1142,30 @@ func _populate_map_actions(
 
 
 func _populate_responder_branch(
-		parent:TreeItem,
-		record:Object,
-		key_prefix:String,
-		collapsed:Dictionary,
-		selected_key:String,
-		selected_col:int
-) -> void:
+			parent:TreeItem,
+			record:Object,
+			key_prefix:String,
+			collapsed:Dictionary,
+			selected_key:String,
+			selected_col:int ) -> void:
 	var node_key:String = "%s/%d" % [key_prefix, record.get_instance_id()]
 	var node_item:TreeItem = action_tree.create_item( parent )
 	var active_value:Variant = record.get( &"active" )
 	var active:bool = active_value == true
 	var loaded:Variant = record.get( &"input_map" )
-	var input_map:CustomInputMap = null
-	if loaded is CustomInputMap:
-		input_map = loaded
+	var input_map:CustomInputMap = loaded if loaded is CustomInputMap else null
+
 	var label:String = "layer"
 	if not active:
 		label += " (inactive)"
+
 	if input_map == null:
 		label += " — no map"
 	else:
 		var contributes:Variant = record.call( &"contributes_map" )
 		if contributes != true:
 			label += " — not contributing"
+
 	node_item.set_text( Column.ACTION, label )
 	node_item.set_meta( &"__responder", true )
 	node_item.set_meta( &"__select_key", node_key )
@@ -1149,17 +1202,16 @@ func _populate_responder_branch(
 
 
 func _add_action_item(
-		parent:TreeItem,
-		action_info:ActionInfo,
-		select_key:String,
-		collapsed:Dictionary,
-		selected_key:String,
-		selected_col:int,
-		owner_map:CustomInputMap = null
-) -> void:
-	var events:Array = action_info.action.get("events", [])
+			parent:TreeItem,
+			action_info:ActionInfo,
+			select_key:String,
+			collapsed:Dictionary,
+			selected_key:String,
+			selected_col:int,
+			owner_map:CustomInputMap = null ) -> void:
+	var events:Array = action_info.action.get( &"events", [] )
 	var deadzone:float = action_info.action.get(
-			"deadzone", InputAction.DEFAULT_TOGGLE_DEADZONE )
+			&"deadzone", InputAction.DEFAULT_TOGGLE_DEADZONE )
 	var action_item:TreeItem = action_tree.create_item( parent )
 	action_item.set_meta(&"__action", action_info.action)
 	action_item.set_meta(&"__name", action_info.name)
@@ -1187,8 +1239,7 @@ func _add_action_item(
 	if action_info.has_initial:
 		var deadzone_eq:bool = (
 				action_info.action_initial.get( &"deadzone", null )
-				== action_info.action.get( &"deadzone", null )
-		)
+				== action_info.action.get( &"deadzone", null ) )
 		var initial_events:Array = action_info.action_initial.get( &"events", [] )
 		var action_events:Array = action_info.action.get( &"events", [] )
 		var events_eq:bool = _event_arrays_equal( initial_events, action_events )
@@ -1197,17 +1248,16 @@ func _add_action_item(
 		action_item.add_button(
 				Column.BUTTONS, _button_icon_revert, ItemButton.REVERT_ACTION,
 				action_eq or not action_info.editable,
-				"Cannot Revert - Action is same as initial" if action_eq else "Revert Action"
-		)
+				"Cannot Revert - Action is same as initial" if action_eq else "Revert Action" )
+
 	action_item.add_button(
 			Column.BUTTONS, _button_icon_add, ItemButton.ADD_EVENT,
-			not action_info.editable, "Add Event"
-	)
+			not action_info.editable, "Add Event" )
+
 	action_item.add_button(
 			Column.BUTTONS, _button_icon_remove, ItemButton.REMOVE_ACTION,
 			not action_info.editable,
-			"Remove Action" if action_info.editable else "Cannot Remove Action"
-	)
+			"Remove Action" if action_info.editable else "Cannot Remove Action" )
 
 	if selected_key == select_key:
 		action_item.select(selected_col)
@@ -1228,8 +1278,7 @@ func _add_action_event(
 			event:InputEvent,
 			evnt_idx:int,
 			event_key:String,
-			owner_map:CustomInputMap = null,
-) -> TreeItem:
+			owner_map:CustomInputMap = null ) -> TreeItem:
 	var event_item:TreeItem = action_tree.create_item( action_item )
 	event_item.set_meta(&"__event", event)
 	event_item.set_meta(&"__index", evnt_idx)
@@ -1252,11 +1301,8 @@ func _add_action_event(
 	)
 	return event_item
 
-
-
-
-
 #endregion Tree
+
 
 #region Drag Drop
 #MARK: Drag Drop
@@ -1271,8 +1317,10 @@ func _get_drag_data_fw( at_position:Vector2 ) -> Variant:
 	var selected:TreeItem = action_tree.get_item_at_position( at_position )
 	if selected == null:
 		selected = action_tree.get_selected()
+
 	if selected == null or not _item_is_editable(selected):
 		return null
+
 	if not selected.has_meta(&"__action") and not selected.has_meta(&"__event"):
 		return null
 
@@ -1294,31 +1342,38 @@ func _can_drop_data_fw( at_position:Vector2, data:Variant ) -> bool:
 	if typeof(data) != TYPE_DICTIONARY: return false
 	var d:Dictionary = data
 	if not d.has("input_type"): return false
-	var source_id:int = d.get("source", 0)
+	var source_id:int = d.get( &"source", 0 )
 	var source:TreeItem = instance_from_id(source_id)
 	var selected:TreeItem = action_tree.get_selected()
 	var item:TreeItem = action_tree.get_item_at_position( at_position )
 	if selected == null or item == null or item == source:
 		return false
+
 	if not _item_is_editable(selected) or not _item_is_editable(item):
 		return false
+
 	# Never drag across different map files.
 	if _map_from_item(selected) != _map_from_item(item):
 		return false
+
 	if d["input_type"] == "action" and item.has_meta(&"__event"):
 		return false
+
 	if d["input_type"] == "event" and item.get_parent() != selected.get_parent():
 		return false
+
 	return true
 
 
 func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 	if not _can_drop_data_fw(at_position, data):
 		return
+
 	var selected:TreeItem = action_tree.get_selected()
 	var target:TreeItem = action_tree.get_item_at_position( at_position )
 	if target == null:
 		return
+
 	var drop_section:int = action_tree.get_drop_section_at_position( at_position )
 	var drop_above:bool = drop_section == -1
 	var d:Dictionary = data
@@ -1328,13 +1383,14 @@ func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 		var relative_to:String = target.get_meta(&"__name")
 		var action_name:String = selected.get_meta(&"__name")
 		action_reordered.emit(action_name, relative_to, drop_above)
+
 	elif d["input_type"] == "event":
 		_set_mutation_context(selected.get_parent())
 		var current_index:int = selected.get_meta(&"__index")
 		var target_index:int = target.get_meta(&"__index")
 		var parent_action:Dictionary = selected.get_parent().get_meta(&"__action")
 		var new_action:Dictionary = parent_action.duplicate(true)
-		var events:Array = new_action.get("events", [])
+		var events:Array = new_action.get( &"events", [] )
 		var new_events:Array = []
 		for i:int in range(events.size()):
 			if i == current_index:
@@ -1351,8 +1407,8 @@ func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 		new_action["events"] = new_events
 		action_edited.emit(selected.get_parent().get_meta(&"__name"), new_action)
 
-
 #endregion Drag Drop
+
 
 #region Input Map
 #MARK: Input Map
@@ -1405,6 +1461,7 @@ func _set_mutation_context( item:TreeItem ) -> void:
 func _get_mutation_map() -> CustomInputMap:
 	if _current_map != null:
 		return _current_map
+
 	return _get_target_map()
 
 
@@ -1417,6 +1474,7 @@ func _replace_action_event_at(
 			event:InputEvent ) -> void:
 	if map == null or event == null:
 		return
+
 	var ia:InputAction = map.ensure_action( action_name )
 	var rebuilt:Array[InputEvent] = []
 	var n:int = ia.events.size()
@@ -1424,9 +1482,11 @@ func _replace_action_event_at(
 		if i == index:
 			rebuilt.append( event )
 			continue
+
 		var existing:InputEvent = ia.events[i]
 		if existing != null:
 			rebuilt.append( existing.duplicate() )
+
 	# Dialog edit can target a missing index after a concurrent refresh — append.
 	if index >= n:
 		rebuilt.append( event )
@@ -1438,25 +1498,33 @@ func _replace_action_event_at(
 func _get_target_map() -> CustomInputMap:
 	if _current_map != null:
 		return _current_map
+
 	if edit_map != null:
 		return edit_map
+
 	var opened:Array[CustomInputMap] = _get_open_maps()
 	if not opened.is_empty():
 		return opened[0]
+
 	if resource_edit_mode:
 		return null
-	var rr:Object = _get_responder_root()
-	if rr == null:
+
+	if Engine.is_editor_hint() \
+	or not is_instance_valid( input_manager ) \
+	or not is_instance_valid( input_manager.tree ):
 		return null
-	var loaded:Variant = rr.get( &"input_map" )
-	if loaded is CustomInputMap:
+
+	var loaded:CustomInputMap = input_manager.tree.root.input_map
+	if is_instance_valid( loaded ):
 		return loaded
+
 	return null
 
 
 func _get_effective_map() -> CustomInputMap:
 	if Engine.is_editor_hint() or not is_instance_valid(input_manager):
 		return null
+
 	return input_manager.effective_map
 
 
@@ -1469,6 +1537,7 @@ func _check_new_action_name( action_name:String ) -> Dictionary:
 			&"message": "Action name cannot be empty.",
 			&"bad_chars": "",
 		}
+
 	var bad:String = _invalid_action_name_chars( action_name )
 	if not bad.is_empty():
 		return {
@@ -1476,6 +1545,7 @@ func _check_new_action_name( action_name:String ) -> Dictionary:
 			&"message": "Invalid characters in action name: %s" % bad,
 			&"bad_chars": bad,
 		}
+
 	var map:CustomInputMap = _get_mutation_map()
 	if map == null:
 		return {
@@ -1483,12 +1553,14 @@ func _check_new_action_name( action_name:String ) -> Dictionary:
 			&"message": "No input map available. Select a CustomInputMap resource.",
 			&"bad_chars": "",
 		}
+
 	if _map_has_action( map, action_name ):
 		return {
 			&"code": ActionNameError.DUPLICATE,
 			&"message": "An action with the name '%s' already exists." % action_name,
 			&"bad_chars": "",
 		}
+
 	return {
 		&"code": ActionNameError.OK,
 		&"message": "",
@@ -1515,7 +1587,8 @@ func _apply_action_name_feedback( result:Dictionary ) -> void:
 func _map_has_action( map:CustomInputMap, action_name:String ) -> bool:
 	if map == null:
 		return false
-	return map.actions.has( StringName( action_name ) )
+
+	return map.actions.has( action_name )
 
 
 func _target_has_action( action_name:String ) -> bool:
@@ -1534,6 +1607,7 @@ func _submit_new_action( action_name:String ) -> void:
 		if result[&"code"] != ActionNameError.EMPTY:
 			show_message( str(result[&"message"]) )
 		return
+
 	# Emit first so host can read the name; clear after so text_changed
 	# does not race a second submit with an empty string.
 	action_added.emit( candidate )
@@ -1552,15 +1626,6 @@ func                        __Input_Mgr______________              ()->void:pass
 # │|___|_||_| .__/\_,_|\__| |_|  |_\__, |_|
 # ╰─────────|_|────────────────────|___/──────
 
-func _get_responder_root() -> Object:
-	if Engine.is_editor_hint() or not is_instance_valid(input_manager):
-		return null
-	var link:Object = input_manager.get( &"tree" )
-	if link == null:
-		return null
-	return link.get( &"root" )
-
-
 ## After a panel mutation: refresh the tree and mark the map dirty for save.
 ## Callers set [member _host_mutating] before map API calls so mid-mutation
 ## [signal Resource.changed] does not rebuild the tree twice.
@@ -1574,15 +1639,17 @@ func _host_refresh(
 		map = _get_mutation_map()
 	if map == null:
 		return
+
 	if apply_edit_map_to_engine and not Engine.is_editor_hint():
 		EngineBridge.apply_to_engine( map )
 	# Runtime only: rebuild merged engine map when we edited the live root layer.
-	if not resource_edit_mode and not Engine.is_editor_hint():
-		var rr:Object = _get_responder_root()
-		if rr != null and is_instance_valid(input_manager):
-			var loaded:Variant = rr.get( &"input_map" )
-			if loaded == map or edit_map == null:
-				input_manager.request_rebuild()
+	if not resource_edit_mode and not Engine.is_editor_hint() \
+	and is_instance_valid( input_manager ) \
+	and is_instance_valid( input_manager.tree ):
+		var loaded:CustomInputMap = input_manager.tree.root.input_map
+		if loaded == map or edit_map == null:
+			input_manager.request_rebuild()
+
 	# Skip self-driven changed → refresh while we rebuild the tree + dirty list.
 	_host_mutating = true
 	# Structure mutators already refreshed the Inspector dict; avoid a second
@@ -1600,10 +1667,12 @@ func _disconnect_open_map_changed_signals() -> void:
 	for m:CustomInputMap in _maps_listening:
 		if m != null and m.changed.is_connected( _on_open_map_changed ):
 			m.changed.disconnect( _on_open_map_changed )
+
 	_maps_listening.clear()
 	for ia:InputAction in _actions_listening:
 		if ia != null and ia.changed.is_connected( _on_open_map_changed ):
 			ia.changed.disconnect( _on_open_map_changed )
+
 	_actions_listening.clear()
 
 
@@ -1614,6 +1683,7 @@ func _sync_open_map_changed_signals() -> void:
 	for m:CustomInputMap in _get_open_maps():
 		if m == null:
 			continue
+
 		if not m.changed.is_connected( _on_open_map_changed ):
 			var err:Error = m.changed.connect( _on_open_map_changed ) as Error
 			if err != OK:
@@ -1621,10 +1691,13 @@ func _sync_open_map_changed_signals() -> void:
 						"InputMapEditor._sync_open_map_changed_signals: map %s"
 						% error_string( err ) )
 				continue
+
 		_maps_listening.append( m )
+
 		for ia:InputAction in m.actions.values():
 			if ia == null:
 				continue
+
 			if not ia.changed.is_connected( _on_open_map_changed ):
 				var aerr:Error = ia.changed.connect( _on_open_map_changed ) as Error
 				if aerr != OK:
@@ -1632,10 +1705,11 @@ func _sync_open_map_changed_signals() -> void:
 							"InputMapEditor._sync_open_map_changed_signals: action %s"
 							% error_string( aerr ) )
 					continue
+
 			_actions_listening.append( ia )
 
-
 #endregion Input Mgr
+
 
 #       ██ ███    ██ ████████ ███████ ██████  ███    ██  █████  ██             #
 #       ██ ████   ██    ██    ██      ██   ██ ████   ██ ██   ██ ██             #
@@ -1661,9 +1735,11 @@ static func _invalid_action_name_chars( action_name:String ) -> String:
 				0x2F, 0x3A, 0x22, 0x3D, 0x5C:reject = true
 		if not reject:
 			continue
+
 		var ch:String = String.chr( c ) if c >= 32 else "\\x%02x" % c
 		if seen.has( ch ):
 			continue
+
 		seen[ch] = true
 		if not bad.is_empty():
 			bad += " "
@@ -1681,6 +1757,7 @@ func _connect_sig( sig:Signal, callable:Callable, flags:int = 0 ) -> void:
 static func _event_arrays_equal( a:Array, b:Array ) -> bool:
 	if a.size() != b.size():
 		return false
+
 	for i:int in range( a.size() ):
 		var ea:InputEvent = a[i]
 		var eb:InputEvent = b[i]
