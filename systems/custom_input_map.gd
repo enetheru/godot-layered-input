@@ -16,12 +16,6 @@ extends Resource
 ## [br]Action names are the keys of [member actions].
 
 
-## Default deadzone for materialised [InputAction]s on this map.
-const DEFAULT_DEADZONE:float = 0.2
-
-## Larger deadzone for toggle-style actions (engine default for many [code]ui_*[/code]).
-const DEFAULT_TOGGLE_DEADZONE:float = 0.5
-
 ## Engine and project-config reads and writes.
 const EngineBridge = preload( "engine_bridge.gd" )
 
@@ -111,11 +105,14 @@ func ensure_action_name( action_name:StringName ) -> void:
 
 ## Ensure a non-null [InputAction] exists for [param action_name] and return it.
 ## Materializes null placeholders (allowed by the resource model).
+## [param deadzone] defaults to [member EngineBridge.default_deadzone] and is
+## written when this call creates the row. An existing row is returned as it is.
 func ensure_action(
 			action_name:StringName,
-			deadzone:float = DEFAULT_DEADZONE ) -> InputAction:
+			deadzone:float = EngineBridge.default_deadzone ) -> InputAction:
 	assert( not action_name.is_empty(),
 			"CustomInputMap.ensure_action: empty action_name" )
+
 	var ia:InputAction = actions.get( action_name )
 	if is_instance_valid(ia):
 		return ia
@@ -127,16 +124,18 @@ func ensure_action(
 
 
 ## Add or update action [param action_name].
-## [br]New name with empty [param events] and default [param deadzone] stores a
-## [code]null[/code] placeholder (returns [code]null[/code]).
+## [br][param deadzone] defaults to [member EngineBridge.default_deadzone].
+## A new name with empty [param events] and that deadzone stores a [code]null[/code]
+## placeholder (returns [code]null[/code]).
 ## [br]Existing non-null defs are not wiped: deadzone/events merge in; returns
 ## the live [InputAction].
 func add_action(
 			action_name:StringName,
-			deadzone:float = DEFAULT_DEADZONE,
+			deadzone:float = EngineBridge.default_deadzone,
 			events:Array[InputEvent] = [] ) -> InputAction:
 	assert( not action_name.is_empty(),
 			"CustomInputMap.add_action: empty action_name" )
+
 	var ia:InputAction = actions.get( action_name )
 	if is_instance_valid(ia):
 		push_warning( "CustomInputMap.add_action:",
@@ -149,18 +148,16 @@ func add_action(
 			ia.add_event( dup )
 		return ia
 
-	# New name, no events, default deadzone → null placeholder (panel-style).
+	# New name, no events, project default deadzone → null placeholder (panel-style).
 	# Inspector may still author an empty InputAction resource separately.
 	if events.is_empty() \
-	and is_equal_approx( deadzone, DEFAULT_DEADZONE ):
+	and is_equal_approx( deadzone, EngineBridge.default_deadzone ):
 		actions[action_name] = null
 		refresh_actions_inspector()
 		return null
 
 	# Key may exist with null value — materialize instead of no-op.
 	ia = ensure_action( action_name, deadzone )
-	if not is_equal_approx( ia.deadzone, deadzone ):
-		ia.deadzone = deadzone
 
 	for ie:InputEvent in events:
 		var dup:InputEvent = ie.duplicate()
@@ -251,12 +248,12 @@ func clear_action_def( action_name:StringName ) -> void:
 	refresh_actions_inspector()
 
 
-## True when [param ia] is null or empty at [constant InputAction.DEFAULT_DEADZONE]
+## True when [param ia] is null or empty at [member EngineBridge.default_deadzone]
 ## (equivalent to a name-only placeholder).
 static func is_trivial_action_def( ia:InputAction ) -> bool:
 	if ia == null:
 		return true
-	if not is_equal_approx( ia.deadzone, InputAction.DEFAULT_DEADZONE ):
+	if not is_equal_approx( ia.deadzone, EngineBridge.default_deadzone ):
 		return false
 	var evs:Array[InputEvent] = ia.events
 	for i:int in evs.size():

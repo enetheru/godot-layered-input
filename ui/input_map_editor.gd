@@ -423,7 +423,7 @@ func _on_host_action_edited( action_name:String, new_action:Dictionary ) -> void
 	var key:StringName = StringName( action_name )
 	var deadzone:float = new_action.get(
 			&"deadzone",
-			new_action.get( &"deadzone", CustomInputMap.DEFAULT_DEADZONE ) )
+			new_action.get( &"deadzone", EngineBridge.default_deadzone ) )
 	var event_list:Array = new_action.get(
 			&"events",
 			new_action.get( &"events", [] ) )
@@ -1069,9 +1069,12 @@ func _populate_map_actions(
 			continue
 		var info:ActionInfo = ActionInfo.new()
 		info.name = String( action_name )
+		var shown_deadzone:float = (
+				shown.deadzone if shown != null
+				else EngineBridge.default_deadzone )
 		info.action = {
 			&"events": events,
-			&"deadzone": shown.deadzone if shown != null else CustomInputMap.DEFAULT_DEADZONE,
+			&"deadzone": shown_deadzone,
 		}
 		info.editable = editable
 		_add_action_item(
@@ -1155,7 +1158,8 @@ func _add_action_item(
 		owner_map:CustomInputMap = null
 ) -> void:
 	var events:Array = action_info.action.get("events", [])
-	var deadzone:float = action_info.action.get("deadzone", 0.5)
+	var deadzone:float = action_info.action.get(
+			"deadzone", InputAction.DEFAULT_TOGGLE_DEADZONE )
 	var action_item:TreeItem = action_tree.create_item( parent )
 	action_item.set_meta(&"__action", action_info.action)
 	action_item.set_meta(&"__name", action_info.name)

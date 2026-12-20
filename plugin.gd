@@ -526,7 +526,15 @@ func _apply_settings_change( id:int, prop_name:StringName ) -> void:
 			_save_project_settings( "panel_min_height" )
 
 		&"default_deadzone":
+			var deadzone_panel:InputMapEditor = _session_panel()
+			if is_instance_valid( deadzone_panel ):
+				deadzone_panel.refresh()
+			if is_instance_valid( _inspector_editor ):
+				_inspector_editor.refresh()
 			_save_project_settings( "default_deadzone" )
+
+		&"default_toggle_deadzone":
+			_save_project_settings( "default_toggle_deadzone" )
 
 
 #endregion Settings sync

@@ -26,6 +26,106 @@ func                        ________PROPERTIES_______              ()->void:pass
 static var engine_baseline:CustomInputMap:
 	get = _get_engine_baseline
 
+## [code]input_map_editor/default_deadzone[/code]. The first read fills it.
+## An absent key uses [constant InputAction.DEFAULT_DEADZONE].
+## [method _on_project_settings_changed] writes a new value when that key changes.
+static var default_deadzone:float = NAN:
+	get = _get_default_deadzone
+
+## [code]input_map_editor/default_toggle_deadzone[/code]. The first read fills it.
+## An absent key uses [constant InputAction.DEFAULT_TOGGLE_DEADZONE], the
+## deadzone Godot gives builtin [code]ui_*[/code] actions.
+static var default_toggle_deadzone:float = NAN:
+	get = _get_default_toggle_deadzone
+
+
+#             ███████ ██    ██ ███████ ███    ██ ████████ ███████              #
+#             ██      ██    ██ ██      ████   ██    ██    ██                   #
+#             █████   ██    ██ █████   ██ ██  ██    ██    ███████              #
+#             ██       ██  ██  ██      ██  ██ ██    ██         ██              #
+#             ███████   ████   ███████ ██   ████    ██    ███████              #
+func                        __________EVENTS_________              ()->void:pass
+
+## Write a cached deadzone when its own key is in this change.
+## [method ProjectSettings.get_changed_settings] still lists those keys while
+## the signal runs. Any other setting leaves the stored number in place.
+static func _on_project_settings_changed() -> void:
+	var last:bool = false
+	for setting:String in ProjectSettings.get_changed_settings():
+		match setting:
+			"input_map_editor/default_deadzone":
+				default_deadzone = ProjectSettings.get_setting(
+						&"input_map_editor/default_deadzone",
+						InputAction.DEFAULT_DEADZONE )
+
+			"input_map_editor/default_toggle_deadzone":
+				default_toggle_deadzone = ProjectSettings.get_setting(
+						&"input_map_editor/default_toggle_deadzone",
+						InputAction.DEFAULT_TOGGLE_DEADZONE )
+			_: continue
+		# mark last or return
+		if last: return
+		last = true
+
+
+#      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
+#     ██    ██ ██    ██ ██      ██   ██ ██   ██ ██ ██   ██ ██      ██          #
+#     ██    ██ ██    ██ █████   ██████  ██████  ██ ██   ██ █████   ███████     #
+#     ██    ██  ██  ██  ██      ██   ██ ██   ██ ██ ██   ██ ██           ██     #
+#      ██████    ████   ███████ ██   ██ ██   ██ ██ ██████  ███████ ███████     #
+func                        ________OVERRIDES________              ()->void:pass
+
+## Connect [method _on_project_settings_changed] once, when this script loads.
+## The bridge is not a node, so this is the hook that keeps the cache current.
+## A second load returns while that callable is already connected.
+static func _static_init() -> void:
+	if ProjectSettings.settings_changed.is_connected( _on_project_settings_changed ):
+		return
+
+	var err:Error = ProjectSettings.settings_changed.connect(
+			_on_project_settings_changed ) as Error
+	if err != OK:
+		push_error( "EngineBridge._static_init: %s" % error_string( err ) )
+
+
+#         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
+#         ████  ████ ██         ██    ██   ██ ██    ██ ██   ██ ██              #
+#         ██ ████ ██ █████      ██    ███████ ██    ██ ██   ██ ███████         #
+#         ██  ██  ██ ██         ██    ██   ██ ██    ██ ██   ██      ██         #
+#         ██      ██ ███████    ██    ██   ██  ██████  ██████  ███████         #
+func                        _________METHODS_________              ()->void:pass
+
+## Fill [member engine_baseline] on the first read and return that same map.
+## A later read must not call [method alias_from_engine] again, or a rebuild
+## would recapture the table this bridge just wrote.
+static func _get_engine_baseline() -> CustomInputMap:
+	if not is_instance_valid( engine_baseline ):
+		engine_baseline = alias_from_engine()
+	return engine_baseline
+
+
+## Getter for [member default_deadzone]. [code]NAN[/code] means this read
+## still has to store [code]input_map_editor/default_deadzone[/code].
+## An absent key uses [constant InputAction.DEFAULT_DEADZONE].
+static func _get_default_deadzone() -> float:
+	if is_nan( default_deadzone ):
+		default_deadzone = ProjectSettings.get_setting(
+				&"input_map_editor/default_deadzone",
+				InputAction.DEFAULT_DEADZONE )
+	return default_deadzone
+
+
+## Getter for [member default_toggle_deadzone]. Same empty mark as
+## [method _get_default_deadzone]. An absent key uses
+## [constant InputAction.DEFAULT_TOGGLE_DEADZONE], the deadzone Godot gives
+## builtin [code]ui_*[/code] actions.
+static func _get_default_toggle_deadzone() -> float:
+	if is_nan( default_toggle_deadzone ):
+		default_toggle_deadzone = ProjectSettings.get_setting(
+				&"input_map_editor/default_toggle_deadzone",
+				InputAction.DEFAULT_TOGGLE_DEADZONE )
+	return default_toggle_deadzone
+
 
 #region Engine - Engine InputMap
 #MARK: Engine
@@ -51,25 +151,21 @@ static func from_engine() -> CustomInputMap:
 
 ## Read the engine [InputMap] and keep its event objects.
 ## The startup baseline uses this. [method from_engine] is the copying snapshot.
+## An action with no events whose deadzone matches
+## [member default_deadzone] is stored as [code]null[/code].
 static func alias_from_engine() -> CustomInputMap:
 	var rows:Dictionary[StringName, InputAction] = {}
+	var placeholder_deadzone:float = default_deadzone
 	for action_name:StringName in InputMap.get_actions():
 		var deadzone:float = InputMap.action_get_deadzone( action_name )
 		var evs:Array[InputEvent] = InputMap.action_get_events( action_name )
-		if evs.is_empty() and is_equal_approx( deadzone, CustomInputMap.DEFAULT_DEADZONE ):
+		if evs.is_empty() and is_equal_approx( deadzone, placeholder_deadzone ):
 			rows[action_name] = null
 			continue
 		rows[action_name] = InputAction.new( deadzone, evs )
 	var new_map:CustomInputMap = CustomInputMap.new()
 	new_map.actions = rows
 	return new_map
-
-
-# Fills engine_baseline on the first read.
-static func _get_engine_baseline() -> CustomInputMap:
-	if not is_instance_valid( engine_baseline ):
-		engine_baseline = alias_from_engine()
-	return engine_baseline
 
 
 ## Push [param map] into the engine [InputMap] for each action name it contains.
@@ -80,7 +176,7 @@ static func _get_engine_baseline() -> CustomInputMap:
 ## [br]When [param do_merge] is [code]true[/code], existing engine actions are kept:
 ## deadzone is updated from [param map], and events are appended only when not
 ## already present ([method InputMap.action_has_event]). Null [InputAction]
-## placeholders ensure the action exists with [constant CustomInputMap.DEFAULT_DEADZONE].
+## placeholders ensure the action exists at [member default_deadzone].
 static func apply_to_engine( map:CustomInputMap, do_merge:bool = false ) -> void:
 	for action_name:StringName in map.actions:
 		apply_action( map, action_name, do_merge )
@@ -104,7 +200,7 @@ static func apply_action(
 		return
 
 	var want_deadzone:float = (
-			ia.deadzone if is_instance_valid( ia ) else CustomInputMap.DEFAULT_DEADZONE )
+			ia.deadzone if is_instance_valid( ia ) else default_deadzone )
 
 	if InputMap.has_action( action_name ):
 		var live:Array[InputEvent] = InputMap.action_get_events( action_name )
@@ -133,16 +229,21 @@ static func apply_action(
 			InputMap.action_add_event( action_name, ie )
 
 
-# Keep existing engine events; update deadzone and append missing events.
+## [param do_merge] path for [method apply_action].
+## Keeps events the engine already has, writes the deadzone, and appends
+## only events that are missing. A null [InputAction] still creates the name
+## at [member default_deadzone], so a placeholder is not a missing action.
 static func _merge_action_into_engine( action_name:StringName, ia:InputAction ) -> void:
 	var deadzone:float = (
-			ia.deadzone if is_instance_valid( ia ) else CustomInputMap.DEFAULT_DEADZONE )
+			ia.deadzone if is_instance_valid( ia ) else default_deadzone )
+
 	if not InputMap.has_action( action_name ):
 		InputMap.add_action( action_name, deadzone )
 	else:
 		InputMap.action_set_deadzone( action_name, deadzone )
 	if not is_instance_valid( ia ):
 		return
+
 	var evs:Array[InputEvent] = ia.events
 	for i:int in evs.size():
 		var ie:InputEvent = evs[i]
@@ -171,6 +272,7 @@ func                        __Project_config_________              ()->void:pass
 ## the current map without reloading the project. Not used as a runtime base
 ## layer — active maps come from responders.
 static func from_project_settings() -> CustomInputMap:
+	# FIXME, this wipes the engine map, i'd rather it just load from the settings.
 	InputMap.load_from_project_settings()
 	return from_engine()
 
@@ -221,7 +323,8 @@ static func create_from_config( path:String ) -> CustomInputMap:
 					% [key, type_string( typeof( value ) )] )
 			continue
 		var action_dict:Dictionary = value
-		var deadzone:float = action_dict.get( &"deadzone", CustomInputMap.DEFAULT_DEADZONE )
+		var fallback_deadzone:float = default_deadzone
+		var deadzone:float = action_dict.get( &"deadzone", fallback_deadzone )
 		var events:Array[InputEvent] = _events_from_project_variant(
 				action_dict.get( &"events", [] ) )
 		var _ia:InputAction = map.add_action( key, deadzone, events )
@@ -231,7 +334,7 @@ static func create_from_config( path:String ) -> CustomInputMap:
 ## project.godot-shaped dictionary for one action (null → empty defaults).
 static func _action_to_project_dict( ia:InputAction ) -> Dictionary:
 	var events:Array = []
-	var deadzone:float = CustomInputMap.DEFAULT_DEADZONE
+	var deadzone:float = default_deadzone
 	if is_instance_valid( ia ):
 		deadzone = ia.deadzone
 		var evs:Array[InputEvent] = ia.events

@@ -20,9 +20,16 @@ extends Resource
 ## [br][member events] is the binding list in storage order. Empty slots are
 ## skipped by the methods that read it.
 
+const EngineBridge = preload("uid://bkqh3nybt1imu")
 
-## Default deadzone for new actions and inspector revert.
+## Serialized default for [member deadzone]. A [code].tres[/code] that omitted
+## the property loads as this value. [method _init] uses it when no deadzone
+## is passed. The map passes the cached project deadzone when it creates a row.
+## Inspector revert uses that cached value.
 const DEFAULT_DEADZONE:float = 0.2
+
+## Larger deadzone for toggle-style actions (engine default for many [code]ui_*[/code]).
+const DEFAULT_TOGGLE_DEADZONE:float = 0.5
 
 
 # ██████  ██████   ██████  ██████  ███████ ██████  ████████ ██ ███████ ███████ #
@@ -76,6 +83,7 @@ func _init(
 	# makes the map local (avoids accidental cross-scene sharing of one action).
 	if local_to_scene:
 		resource_local_to_scene = true
+
 	# Direct write. Nothing is listening yet, and the setter would emit_changed.
 	_deadzone = new_deadzone
 	# Copy into this instance's typed array (do not alias the caller / default arg).
@@ -88,14 +96,16 @@ func _property_can_revert( property:StringName ) -> bool:
 	if property == &"events":
 		return false
 	if property == &"deadzone":
-		return not is_equal_approx( deadzone, DEFAULT_DEADZONE )
+		return not is_equal_approx(
+				deadzone, EngineBridge.default_deadzone )
 	return false
 
 
 ## Revert target for [member deadzone] only ([member events] is not revertible).
+## The target is [member EngineBridge.default_deadzone].
 func _property_get_revert( property:StringName ) -> Variant:
 	if property == &"deadzone":
-		return DEFAULT_DEADZONE
+		return EngineBridge.default_deadzone
 	return null
 
 
