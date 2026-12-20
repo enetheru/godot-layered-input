@@ -179,9 +179,9 @@ func erase_action( action_name:StringName ) -> void:
 ## instance (Inspector can stay on that resource). Warns on missing source or
 ## clashing destination.
 func rename_action( old_name:StringName, new_name:StringName ) -> void:
-	assert( not String( old_name ).is_empty(),
+	assert( not old_name.is_empty(),
 			"CustomInputMap.rename_action: empty old_name" )
-	assert( not String( new_name ).is_empty(),
+	assert( not new_name.is_empty(),
 			"CustomInputMap.rename_action: empty new_name" )
 	if old_name == new_name:
 		return

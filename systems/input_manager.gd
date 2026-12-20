@@ -233,7 +233,7 @@ static func get_default_input_map() -> CustomInputMap:
 	if is_instance_valid( _default_input_map ):
 		return _default_input_map
 	var loaded:Resource = ResourceLoader.load(
-			String( DEFAULT_INPUT_MAP_UID ),
+			DEFAULT_INPUT_MAP_UID,
 			"",
 			ResourceLoader.CACHE_MODE_IGNORE )
 	if loaded is CustomInputMap:

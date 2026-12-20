@@ -280,7 +280,7 @@ static func save_to_config( map:CustomInputMap, path:String ) -> Error:
 	for action_name:StringName in map.actions:
 		cfg.set_value(
 				"input",
-				String( action_name ),
+				action_name,
 				_action_to_project_dict( map.actions[action_name] ) )
 	var err:Error = cfg.save( path )
 	if err != OK:

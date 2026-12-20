@@ -981,7 +981,7 @@ func _make_section_item( parent:TreeItem, title:String, key:StringName ) -> Tree
 	item.set_selectable( Column.ACTION, false )
 	item.set_selectable( Column.DEADZONE, false )
 	item.set_meta( &"__section", true )
-	item.set_meta( &"__select_key", String( key ) )
+	item.set_meta( &"__select_key", key )
 	item.set_custom_color( Column.ACTION, Color( 0.75, 0.85, 1.0 ) )
 	return item
 
@@ -1087,7 +1087,7 @@ func _populate_map_actions(
 			if is_instance_valid( ev ):
 				events.append( ev )
 
-		var display_name:String = String( action_name )
+		var display_name:String = action_name
 		if search_ev != null:
 			var event_match:bool = false
 			for match_ev:InputEvent in events:
