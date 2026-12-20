@@ -138,6 +138,7 @@ var _winner_share:Dictionary[StringName, bool] = {}
 var _baseline_seen:CustomInputMap
 
 # Names filled from the baseline because no layer wrote them.
+# Set. The bool is never read.
 var _baseline_only:Dictionary[StringName, bool] = {}
 
 # Gameplay event copies, keyed by the source action. A quiet compose reuses them.
@@ -158,6 +159,7 @@ var _kick_queued:bool = false
 var _full:bool = false
 
 # Names a layer edit owns, kept until idle so that compose can skip the stock map.
+# Set. The bool is never read.
 var _patch_names:Dictionary[StringName, bool] = {}
 
 # >==============================[ Rebuild lock ]==============================<
@@ -174,9 +176,11 @@ var _rebuild_lock_held:bool = false
 var _task_id:int = -1
 
 # Dirty names from the worker. The main thread writes them before the lock opens.
+# Set. The bool is never read.
 var _worker_dirty:Dictionary[StringName, bool] = {}
 
 # Names left for the main thread to drop from InputMap. The worker must not query InputMap.
+# Set. The bool is never read.
 var _engine_absent:Dictionary[StringName, bool] = {}
 
 # >=============================[ Event delivery ]=============================<
@@ -277,8 +281,9 @@ func _writable_calls( slot:StringName ) -> Array:
 ## An insertion has no stored index, so these walks are collected again.
 ## Last child is visited first, then the record, which is the order a pass reads.
 ## Each stored array is cleared and filled in place.
+## [param slots] is a set of callback names. The bool is never read.
 func rebuild_walks( slots:Dictionary[StringName,bool] ) -> void:
-	for slot:StringName in slots.keys():
+	for slot:StringName in slots:
 		_walks[slot].clear()
 		_writable_calls( slot ).clear()
 
@@ -289,6 +294,7 @@ func rebuild_walks( slots:Dictionary[StringName,bool] ) -> void:
 ## Turning a record on puts it back in every filled walk.
 ## The index comes from one collect.
 func rebuild_record( record:Responder ) -> void:
+	# Set of filled callback names. The bool is never read.
 	var slots:Dictionary[StringName, bool] = {}
 	for slot:StringName in CALLBACK_SLOTS:
 		if record._callbacks[slot].is_valid():
@@ -302,8 +308,9 @@ func rebuild_record( record:Responder ) -> void:
 
 ## remove_responder has already cleared _tree on the detached branch.
 ## Survivors stay in the stored order. A pass already reading this slot keeps that call array.
+## [param slots] is a set of callback names. The bool is never read.
 func drop_unlinked( slots:Dictionary[StringName, bool] ) -> void:
-	for slot:StringName in slots.keys():
+	for slot:StringName in slots:
 		var walk:Array[Responder] = _walks[slot]
 		var calls:Array = _writable_calls( slot )
 		var write:int = 0
@@ -346,12 +353,13 @@ func replace_call( record:Responder, slot:StringName, value:Callable ) -> void:
 
 # _rebuild_walks calls this after the destination walks are clear.
 # FIXME use a non recursive method.
+# [param slots] is a set of callback names. The bool is never read.
 func _collect_walks( record:Responder, slots:Dictionary[StringName,bool] ) -> void:
 	var kids:Array[Responder] = record.children
 	for index:int in range( kids.size() - 1, -1, -1 ):
 		_collect_walks( kids[index], slots )
 
-	for slot:StringName in slots.keys():
+	for slot:StringName in slots:
 		# An inactive record, or an empty slot, is not a member of the pass.
 		if record.active and record._callbacks[slot].is_valid():
 			_walks[slot].append( record )
@@ -380,19 +388,16 @@ func request_rebuild() -> void:
 
 ## Queues one deferred rewrite of the keys in [param names].
 ## A full rebuild already queued covers those names.
+## [param names] is a set. The bool is never read.
 func request_patch( names:Dictionary[StringName, bool] ) -> void:
 	if _full or names.is_empty():
 		return
 
-	var added:bool = false
+	var before:int = _patch_names.size()
 	for action_name:StringName in names:
-		if _patch_names.has( action_name ):
-			continue
-
 		_patch_names[action_name] = true
-		added = true
 
-	if added or not _rebuild_scheduled:
+	if _patch_names.size() > before or not _rebuild_scheduled:
 		_schedule_rebuild()
 
 ## Suspends until [signal rebuild_finished] while a rebuild is queued or running.
@@ -439,13 +444,16 @@ func _rebuild_checked() -> bool:
 		# Taken here, not when the rebuild is queued, so later edits in this frame join this compose.
 		_hold_rebuild_lock()
 		var full:bool = _full
+		# Set of names this compose will patch. The bool is never read.
 		var pending:Dictionary[StringName, bool] = {}
 		if not full:
-			for action_name:StringName in _patch_names:
-				pending[action_name] = true
+			# The queued names are already that set. Hand the dictionary over.
+			pending = _patch_names
+			_patch_names = {}
 
 		_full = false
-		_patch_names.clear()
+		if full:
+			_patch_names.clear()
 		_rebuild_scheduled = false
 		_rebuilding = true
 		if effective_map == null:
@@ -481,15 +489,18 @@ func _rebuild( force_full:bool = true ) -> void:
 
 	# The queue flags are cleared before the walk, so this compose keeps its scope in locals.
 	var full:bool = force_full or _full
+	# Set of names this compose will patch. The bool is never read.
 	var pending:Dictionary[StringName, bool] = {}
 	if not full:
-		for action_name:StringName in _patch_names:
-			pending[action_name] = true
+		# The queued names are already that set. Hand the dictionary over.
+		pending = _patch_names
+		_patch_names = {}
 
 	# The queue opens before the walk.
 	# _rebuilding stays up through the map signal so a new request is the one follow-up.
 	_full = false
-	_patch_names.clear()
+	if full:
+		_patch_names.clear()
 	_rebuild_scheduled = false
 	_rebuilding = true
 
@@ -499,6 +510,7 @@ func _rebuild( force_full:bool = true ) -> void:
 		full = true
 
 	# Fold the queued scope. An unchanged winning action stays, and the changed names are kept for the engine.
+	# Set. The bool is never read.
 	var dirty:Dictionary[StringName, bool] = {}
 	if full:
 		_compose_all( dirty )
@@ -870,9 +882,11 @@ func                        __Compose________________              ()->void:pass
 # ╰───────────────|_|─────────────────
 
 # The main thread already holds the lock. This only composes, then posts the engine write.
+# [param pending] is a set of names. The bool is never read.
 func _compose_locked(
 			full:bool,
 			pending:Dictionary[StringName, bool] ) -> void:
+	# Set of names the engine write will apply. The bool is never read.
 	var dirty:Dictionary[StringName, bool] = {}
 	if full:
 		_compose_all( dirty )
@@ -890,11 +904,13 @@ func _compose_locked(
 
 # Callers of _rebuild have a live root.
 # Front write stays, then the startup map fills a name nobody wrote. A row that already matches is left in place.
+# [param dirty] is a set of names. The bool is never read.
 func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 	# Every name is resolved here. A later patch must not reuse this compose's splice index.
 	_layer_edit = _LAYER_EDIT_NONE
 	if layers_dirty:
 		_ensure_layers()
+	# Names a layer already wrote. Set. The bool is never read.
 	var claimed:Dictionary[StringName, bool] = {}
 	var filling:bool = effective_map.actions.is_empty()
 
@@ -974,6 +990,7 @@ func _compose_all( dirty:Dictionary[StringName, bool] ) -> void:
 
 # Callers of _rebuild have a live root, and this runs only for a patch.
 # A layer edit owns a few names. The other rows, including stock, stay where they are.
+# [param names] and [param dirty] are sets. The bool is never read.
 func _compose_names(
 			names:Dictionary[StringName, bool],
 			dirty:Dictionary[StringName, bool] ) -> void:
@@ -1127,6 +1144,7 @@ func _resolve_action(
 
 
 # The same source, revision, and share flag still produced the stored row.
+# [param dirty] is a set of names. The bool is never read.
 func _resolve_name(
 			action_name:StringName,
 			source_row:InputAction,
@@ -1171,6 +1189,7 @@ func _forget_name( action_name:StringName ) -> void:
 
 # An unchanged name is already on the engine.
 # A name that left the table has to leave the engine with it.
+# [param dirty] is a set of names. The bool is never read.
 func _write_dirty( dirty:Dictionary[StringName, bool] ) -> void:
 	for action_name:StringName in _engine_absent:
 		if InputMap.has_action( action_name ):
