@@ -336,7 +336,7 @@ func clear_action_events( action_name:StringName ) -> void:
 	ia.clear_events()
 
 
-## True when [param evs] still holds [param source], skipping empty slots.
+# True when [param evs] still holds [param source], skipping empty slots.
 func _same_event_objects(
 		evs:Array[InputEvent],
 		source:Array[InputEvent] ) -> bool:
@@ -445,17 +445,3 @@ func install( source:CustomInputMap, overwrite:bool = true ) -> void:
 	actions = next
 
 #endregion Clone / Merge
-
-
-#                 ████████  ██████   ██████  ██      ███████                   #
-#                    ██    ██    ██ ██    ██ ██      ██                        #
-#                    ██    ██    ██ ██    ██ ██      ███████                   #
-#                    ██    ██    ██ ██    ██ ██           ██                   #
-#                    ██     ██████   ██████  ███████ ███████                   #
-func                        __________TOOLS__________              ()->void:pass
-
-@export_category("Tools")
-@export_tool_button('Copy Project+Engine Map')
-var export_engine_map:Callable = func() -> void:
-	var engine_map:CustomInputMap = EngineBridge.from_engine()
-	merge( engine_map )
