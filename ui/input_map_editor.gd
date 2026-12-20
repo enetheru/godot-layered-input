@@ -463,7 +463,10 @@ func _on_host_action_edited( action_name:String, new_action:Dictionary ) -> void
 
 	_host_mutating = true
 	var current_row:InputAction = map.actions.get( key )
-	var current:Array[InputEvent] = current_row.events if current_row != null else []
+	# `[]` in a ternary is an untyped Array and will not assign to Array[InputEvent].
+	var current:Array[InputEvent] = []
+	if current_row != null:
+		current.assign( current_row.events )
 	var had_events:bool = not current.is_empty()
 
 	# Keep the same InputAction instance so the Inspector does not collapse.
@@ -1082,10 +1085,11 @@ func _populate_map_actions(
 	for action_name:StringName in action_names:
 		var events:Array = []
 		var shown:InputAction = map.actions.get( action_name )
-		var shown_events:Array[InputEvent] = shown.events if shown != null else []
-		for ev:InputEvent in shown_events:
-			if is_instance_valid( ev ):
-				events.append( ev )
+		# `[]` in a ternary is an untyped Array and will not assign to Array[InputEvent].
+		if shown != null:
+			for ev:InputEvent in shown.events:
+				if is_instance_valid( ev ):
+					events.append( ev )
 
 		var display_name:String = action_name
 		if search_ev != null:
