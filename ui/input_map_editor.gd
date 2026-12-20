@@ -115,7 +115,7 @@ func                        ________PROPERTIES_______              ()->void:pass
 ## Pure resource editing (editor plugin). Hides runtime view toggles
 ## and never touches [InputManager]. Prefer [member operation_mode] == EDITOR.
 var resource_edit_mode:bool = false:
-	set(v):
+	set( v ):
 		resource_edit_mode = v
 		if v:
 			operation_mode = OperationMode.EDITOR
@@ -202,15 +202,15 @@ func _on_search_bar_value_changed() -> void:
 
 
 func _on_search_event_changed( event:InputEvent ) -> void:
-	if event != null and (not event.is_pressed() or event.is_echo()):
+	if event != null and ( not event.is_pressed() or event.is_echo() ):
 		return
 	_on_search_bar_value_changed()
 
 
 func _on_clear_all_search() -> void:
-	filter_name_le.set_block_signals(true)
+	filter_name_le.set_block_signals( true )
 	filter_name_le.clear()
-	filter_name_le.set_block_signals(false)
+	filter_name_le.set_block_signals( false )
 	if is_instance_valid( event_listener_edit ):
 		event_listener_edit.set_block_signals( true )
 		event_listener_edit.clear_event()
@@ -222,10 +222,11 @@ func _on_view_toggles_changed() -> void:
 	_show_root = root_cb.button_pressed
 	_show_effective = effective_cb.button_pressed
 	_show_loaded = loaded_cb.button_pressed
+
 	# Keep at least one view visible.
 	if not _show_root and not _show_effective and not _show_loaded:
 		_show_root = true
-		root_cb.set_pressed_no_signal(true)
+		root_cb.set_pressed_no_signal( true )
 	refresh()
 
 #endregion View Filtering
@@ -253,10 +254,10 @@ func _on_add_action_pressed() -> void:
 
 func _on_action_edited() -> void:
 	var ti:TreeItem = action_tree.get_edited()
-	if ti == null or not _item_is_editable(ti):
+	if ti == null or not _item_is_editable( ti ):
 		return
 
-	_set_mutation_context(ti)
+	_set_mutation_context( ti )
 	var col:int = action_tree.get_edited_column()
 	if col == Column.ACTION:
 		var new_name:String = ti.get_text( Column.ACTION ).strip_edges()
@@ -272,7 +273,7 @@ func _on_action_edited() -> void:
 		var name_check:Dictionary = _check_new_action_name( new_name )
 		if name_check[&"code"] != ActionNameError.OK:
 			ti.set_text( Column.ACTION, old_name )
-			show_message( str(name_check[&"message"]) )
+			show_message( str( name_check[&"message"] ) )
 			return
 
 		action_renamed.emit( old_name, new_name )
@@ -295,7 +296,7 @@ func _on_tree_item_selected() -> void:
 	if item == null:
 		return
 
-	_set_mutation_context(item)
+	_set_mutation_context( item )
 
 
 func _on_event_config_confirmed( event:InputEvent ) -> void:
@@ -345,75 +346,75 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 
 	match id:
 		ItemButton.ADD_EVENT:
-			if not _item_is_editable(item):
+			if not _item_is_editable( item ):
 				return
 
-			_set_mutation_context(item)
-			_current_action = item.get_meta(&"__action")
-			_current_action_name = item.get_meta(&"__name")
+			_set_mutation_context( item )
+			_current_action = item.get_meta( &"__action" )
+			_current_action_name = item.get_meta( &"__name" )
 			_current_action_event_index = -1
-			event_config_dlg.popup_and_configure(null, _current_action_name, _current_action)
+			event_config_dlg.popup_and_configure( null, _current_action_name, _current_action )
 
 		ItemButton.EDIT_EVENT:
-			if not _item_is_editable(item):
+			if not _item_is_editable( item ):
 				return
 
 			var parent:TreeItem = item.get_parent()
-			_set_mutation_context(parent)
-			_current_action = parent.get_meta(&"__action")
-			_current_action_name = parent.get_meta(&"__name")
-			_current_action_event_index = item.get_meta(&"__index")
-			var ie:InputEvent = item.get_meta(&"__event")
+			_set_mutation_context( parent )
+			_current_action = parent.get_meta( &"__action" )
+			_current_action_name = parent.get_meta( &"__name" )
+			_current_action_event_index = item.get_meta( &"__index" )
+			var ie:InputEvent = item.get_meta( &"__event" )
 			if ie:
-				event_config_dlg.popup_and_configure(ie, _current_action_name, _current_action)
+				event_config_dlg.popup_and_configure( ie, _current_action_name, _current_action )
 
 		ItemButton.REMOVE_ACTION:
-			if not _item_is_editable(item):
+			if not _item_is_editable( item ):
 				return
 
-			_set_mutation_context(item)
-			action_removed.emit(item.get_meta(&"__name"))
+			_set_mutation_context( item )
+			action_removed.emit( item.get_meta( &"__name" ) )
 
 		ItemButton.REMOVE_EVENT:
-			if not _item_is_editable(item):
+			if not _item_is_editable( item ):
 				return
 
 			var parent:TreeItem = item.get_parent()
-			_set_mutation_context(parent)
-			var parent_action:Dictionary = parent.get_meta(&"__action")
-			var action:Dictionary = parent_action.duplicate(true)
-			var action_name:String = parent.get_meta(&"__name")
-			var event_index:int = item.get_meta(&"__index")
+			_set_mutation_context( parent )
+			var parent_action:Dictionary = parent.get_meta( &"__action" )
+			var action:Dictionary = parent_action.duplicate( true )
+			var action_name:String = parent.get_meta( &"__name" )
+			var event_index:int = item.get_meta( &"__index" )
 			var action_events:Array = action.get( &"events", [] )
 			var events:Array = action_events.duplicate()
-			events.remove_at(event_index)
+			events.remove_at( event_index )
 			action[&"events"] = events
-			action_edited.emit(action_name, action)
+			action_edited.emit( action_name, action )
 
 		ItemButton.REVERT_ACTION:
-			if not _item_is_editable(item):
+			if not _item_is_editable( item ):
 				return
 
-			if not item.has_meta(&"__action_initial"):
-				push_error("Revert requested without __action_initial meta.")
+			if not item.has_meta( &"__action_initial" ):
+				push_error( "Revert requested without __action_initial meta." )
 				return
 
-			_set_mutation_context(item)
-			var initial:Dictionary = item.get_meta(&"__action_initial")
-			var action:Dictionary = initial.duplicate(true)
-			var action_name:String = item.get_meta(&"__name")
-			action_edited.emit(action_name, action)
+			_set_mutation_context( item )
+			var initial:Dictionary = item.get_meta( &"__action_initial" )
+			var action:Dictionary = initial.duplicate( true )
+			var action_name:String = item.get_meta( &"__name" )
+			action_edited.emit( action_name, action )
 
 
 func _on_tree_item_activated() -> void:
 	var item:TreeItem = action_tree.get_selected()
-	if item == null or not item.has_meta(&"__event"):
+	if item == null or not item.has_meta( &"__event" ):
 		return
 
-	if not _item_is_editable(item):
+	if not _item_is_editable( item ):
 		return
 
-	_on_tree_button_pressed(item, 2, ItemButton.EDIT_EVENT, MOUSE_BUTTON_LEFT)
+	_on_tree_button_pressed( item, 2, ItemButton.EDIT_EVENT, MOUSE_BUTTON_LEFT )
 
 #endregion Tree Item Events
 
@@ -437,6 +438,7 @@ func _on_host_action_added( action_name:String ) -> void:
 
 	# Suppress panel refresh while map methods emit_changed (Inspector still updates).
 	_host_mutating = true
+
 	# Name-only placeholder (null def) until events / non-default deadzone exist.
 	map.ensure_action_name( action_name )
 	_host_refresh( map, true )
@@ -481,6 +483,7 @@ func _on_host_action_edited( action_name:String, new_action:Dictionary ) -> void
 	var dematerialized:bool = false
 	if had_events and wanted.is_empty():
 		dematerialized = map.dematerialize_if_trivial( key )
+
 	_host_refresh( map, dematerialized )
 
 
@@ -534,9 +537,11 @@ func _on_host_action_reordered(
 
 	if not before:
 		to_i += 1
+
 	@warning_ignore( "return_value_discarded" )
 	keys.insert( to_i, moved )
 	_host_mutating = true
+
 	# Same InputAction instances — only key order changes.
 	map.reorder_actions( keys )
 	_host_refresh( map, true )
@@ -578,6 +583,7 @@ func _ready() -> void:
 	action_tree.set_column_title( Column.DEADZONE, "Deadzone" )
 	action_tree.set_column_expand( Column.DEADZONE, false )
 	action_tree.set_column_custom_minimum_width( Column.DEADZONE, 80 )
+
 	# Buttons (revert / add|edit / remove), like the engine editor.
 	action_tree.set_column_title( Column.BUTTONS, "" )
 	action_tree.set_column_expand( Column.BUTTONS, false )
@@ -612,7 +618,7 @@ func _ready() -> void:
 	_show_effective = effective_cb.button_pressed
 	_show_loaded = loaded_cb.button_pressed
 
-	_on_add_edit_text_changed(add_action_le.text)
+	_on_add_edit_text_changed( add_action_le.text )
 	_update_clear_all_enabled()
 
 	if resource_edit_mode or operation_mode == OperationMode.EDITOR:
@@ -636,9 +642,9 @@ func _exit_tree() -> void:
 	if Engine.is_editor_hint():
 		return
 
-	if is_instance_valid(input_manager):
-		if input_manager.input_map_changed.is_connected(_on_input_map_changed):
-			input_manager.input_map_changed.disconnect(_on_input_map_changed)
+	if is_instance_valid( input_manager ):
+		if input_manager.input_map_changed.is_connected( _on_input_map_changed ):
+			input_manager.input_map_changed.disconnect( _on_input_map_changed )
 
 
 #         ███    ███ ███████ ████████ ██   ██  ██████  ██████  ███████         #
@@ -654,7 +660,7 @@ func refresh() -> void:
 	if _refreshing:
 		return
 
-	if not is_instance_valid(action_tree):
+	if not is_instance_valid( action_tree ):
 		return
 
 	_refreshing = true
@@ -672,14 +678,14 @@ func _refresh_tree() -> void:
 		selected_col = action_tree.get_selected_column()
 
 	var collapsed:Dictionary = {}
-	_collect_collapsed(action_tree.get_root(), collapsed)
+	_collect_collapsed( action_tree.get_root(), collapsed )
 
 	action_tree.clear()
 	var root:TreeItem = action_tree.create_item()
 
 	# Resource / multi-file editor: one path root per open map.
 	if resource_edit_mode or (operation_mode == OperationMode.EDITOR and not _get_open_maps().is_empty()):
-		_populate_open_map_roots(root, collapsed, selected_key, selected_col)
+		_populate_open_map_roots( root, collapsed, selected_key, selected_col )
 		return
 
 	var section_count:int = 0
@@ -694,11 +700,11 @@ func _refresh_tree() -> void:
 	if _show_root:
 		var parent:TreeItem = root
 		if multi_section:
-			parent = _make_section_item(root, "Root Actions", &"section_root")
+			parent = _make_section_item( root, "Root Actions", &"section_root")
 		var target:CustomInputMap = _get_target_map()
 		# Path header for the file being edited (actions nest under it).
 		if target != null:
-			parent = _make_map_root_item(parent, target, collapsed, selected_key)
+			parent = _make_map_root_item( parent, target, collapsed, selected_key)
 		_populate_map_actions(
 				parent,
 				target,
@@ -710,12 +716,12 @@ func _refresh_tree() -> void:
 				target
 		)
 		if parent != root and parent != null:
-			_apply_map_root_collapsed(parent, collapsed)
+			_apply_map_root_collapsed( parent, collapsed )
 
 	if _show_effective:
 		var parent:TreeItem = root
 		if multi_section or not _show_root:
-			parent = _make_section_item(root, "Effective Actions (read-only)", &"section_effective")
+			parent = _make_section_item( root, "Effective Actions (read-only)", &"section_effective")
 		var effective:CustomInputMap = null
 		if not Engine.is_editor_hint() and is_instance_valid( input_manager ):
 			effective = input_manager.effective_map
@@ -733,11 +739,11 @@ func _refresh_tree() -> void:
 	if _show_loaded:
 		var parent:TreeItem = root
 		if multi_section or not _show_root:
-			parent = _make_section_item(root, "Loaded Actions (read-only)", &"section_loaded")
+			parent = _make_section_item( root, "Loaded Actions (read-only)", &"section_loaded")
 		if Engine.is_editor_hint() \
 		or not is_instance_valid( input_manager ) \
 		or not is_instance_valid( input_manager.tree ):
-			var empty:TreeItem = action_tree.create_item(parent)
+			var empty:TreeItem = action_tree.create_item( parent )
 			empty.set_text( Column.ACTION, "(InputManager responder action_tree not available)" )
 			empty.set_selectable( Column.ACTION, false )
 		else:
@@ -758,7 +764,7 @@ func _populate_open_map_roots(
 			selected_col:int ) -> void:
 	var maps:Array[CustomInputMap] = _get_open_maps()
 	if maps.is_empty():
-		var empty:TreeItem = action_tree.create_item(root)
+		var empty:TreeItem = action_tree.create_item( root )
 		empty.set_text( Column.ACTION, "(no CustomInputMap selected)" )
 		empty.set_selectable( Column.ACTION, false )
 		return
@@ -779,17 +785,17 @@ func _populate_open_map_roots(
 				map
 		)
 		# Collapse only after children exist; default is expanded so actions are visible.
-		_apply_map_root_collapsed(map_item, collapsed)
+		_apply_map_root_collapsed( map_item, collapsed )
 
 
 ## Compatibility: load a flat editable list from a map (forces root view data).
 func load_from_custom_map( map:CustomInputMap, _builtins_prefix:String = "ui_" ) -> void:
-	_set_open_maps([map] if map != null else [])
+	_set_open_maps( [map] if map != null else [] )
 	edit_map = map
 	_current_map = map
 	_show_root = true
-	if is_instance_valid(root_cb):
-		root_cb.set_pressed_no_signal(true)
+	if is_instance_valid( root_cb ):
+		root_cb.set_pressed_no_signal( true )
 	_sync_open_map_changed_signals()
 	refresh()
 
@@ -833,7 +839,7 @@ func configure_for_resource( map:CustomInputMap ) -> void:
 	_current_map = map
 	open_maps.clear()
 	if map != null:
-		open_maps.append(map)
+		open_maps.append( map )
 	_sync_open_map_changed_signals()
 	if is_node_ready():
 		_apply_mode_ui()
@@ -847,8 +853,8 @@ func open_map( map:CustomInputMap ) -> void:
 
 	resource_edit_mode = true
 	operation_mode = OperationMode.EDITOR
-	if not open_maps.has(map):
-		open_maps.append(map)
+	if not open_maps.has( map ):
+		open_maps.append( map )
 	edit_map = map
 	_current_map = map
 	_sync_open_map_changed_signals()
@@ -861,7 +867,7 @@ func open_map( map:CustomInputMap ) -> void:
 func set_open_maps( maps:Array[CustomInputMap] ) -> void:
 	resource_edit_mode = true
 	operation_mode = OperationMode.EDITOR
-	_set_open_maps(maps)
+	_set_open_maps( maps )
 	edit_map = open_maps[0] if not open_maps.is_empty() else null
 	_current_map = edit_map
 	_sync_open_map_changed_signals()
@@ -876,27 +882,27 @@ func configure_for_monitor() -> void:
 
 
 func _apply_mode_ui() -> void:
-	var toggles:Node = get_node_or_null(^"VBoxContainer/ViewToggles")
+	var toggles:Node = get_node_or_null( ^"VBoxContainer/ViewToggles" )
 	if toggles is CanvasItem:
 		# EDITOR resource tooling: hide toggles. MONITOR: show effective/loaded.
 		(toggles as CanvasItem).visible = (operation_mode == OperationMode.MONITOR)
 
-	if is_instance_valid(root_cb):
-		root_cb.set_pressed_no_signal(_show_root)
+	if is_instance_valid( root_cb ):
+		root_cb.set_pressed_no_signal( _show_root )
 
-	if is_instance_valid(effective_cb):
-		effective_cb.set_pressed_no_signal(_show_effective)
+	if is_instance_valid( effective_cb ):
+		effective_cb.set_pressed_no_signal( _show_effective )
 
-	if is_instance_valid(loaded_cb):
-		loaded_cb.set_pressed_no_signal(_show_loaded)
+	if is_instance_valid( loaded_cb ):
+		loaded_cb.set_pressed_no_signal( _show_loaded )
 
 
 ## Show the effective (engine) map view and refresh the tree.
 func load_from_engine( _builtins_prefix:String = "ui_" ) -> void:
 	# Snapshot engine into a temporary display via effective view.
 	_show_effective = true
-	if is_instance_valid(effective_cb):
-		effective_cb.set_pressed_no_signal(true)
+	if is_instance_valid( effective_cb ):
+		effective_cb.set_pressed_no_signal( true )
 	refresh()
 
 
@@ -904,7 +910,7 @@ func load_from_engine( _builtins_prefix:String = "ui_" ) -> void:
 func show_message( message:String ) -> void:
 	if _message == null:
 		_message = AcceptDialog.new()
-		add_child(_message)
+		add_child( _message )
 	_message.dialog_text = message
 	_message.popup_centered()
 
@@ -921,13 +927,13 @@ func                        __Looks__________________              ()->void:pass
 
 func _ensure_button_icons() -> void:
 	# TreeItem buttons size to the texture; scale once for layout.
-	_button_icon_add = IconCache.at_size(IconCache.get_icon(&"ADD"), TREE_BUTTON_SIZE)
-	_button_icon_edit = IconCache.at_size(IconCache.get_icon(&"EDIT"), TREE_BUTTON_SIZE)
-	_button_icon_remove = IconCache.at_size(IconCache.get_icon(&"REMOVE"), TREE_BUTTON_SIZE)
-	_button_icon_revert = IconCache.at_size(IconCache.get_icon(&"RELOAD"), TREE_BUTTON_SIZE)
+	_button_icon_add = IconCache.at_size( IconCache.get_icon( &"ADD" ), TREE_BUTTON_SIZE )
+	_button_icon_edit = IconCache.at_size( IconCache.get_icon( &"EDIT" ), TREE_BUTTON_SIZE )
+	_button_icon_remove = IconCache.at_size( IconCache.get_icon( &"REMOVE" ), TREE_BUTTON_SIZE )
+	_button_icon_revert = IconCache.at_size( IconCache.get_icon( &"RELOAD" ), TREE_BUTTON_SIZE )
 
 		# Real Button controls can keep the source icon; expand_icon handles fit.
-	add_btn.icon = IconCache.get_icon(&"ADD")
+	add_btn.icon = IconCache.get_icon( &"ADD" )
 
 
 func _apply_action_row_chrome( item:TreeItem ) -> void:
@@ -970,7 +976,7 @@ func                        __Tree___________________              ()->void:pass
 # ╰───────────────────
 
 func _make_section_item( parent:TreeItem, title:String, key:StringName ) -> TreeItem:
-	var item:TreeItem = action_tree.create_item(parent)
+	var item:TreeItem = action_tree.create_item( parent )
 	item.set_text( Column.ACTION, title )
 	item.set_selectable( Column.ACTION, false )
 	item.set_selectable( Column.DEADZONE, false )
@@ -985,7 +991,7 @@ func _make_map_root_item(
 			map:CustomInputMap,
 			_collapsed:Dictionary,
 			selected_key:String ) -> TreeItem:
-	var item:TreeItem = action_tree.create_item(parent)
+	var item:TreeItem = action_tree.create_item( parent )
 	var path:String = _map_display_path( map )
 	# Prefer stable path key over instance id (ids change across reloads).
 	var select_key:String = "map:%s" % path
@@ -1011,7 +1017,7 @@ func _apply_map_root_collapsed( map_item:TreeItem, collapsed:Dictionary ) -> voi
 
 	var select_key:String = str( map_item.get_meta( &"__select_key", "" ) )
 	# File roots default to expanded so nested actions are never hidden on first open.
-	map_item.collapsed = collapsed.get(select_key, false)
+	map_item.collapsed = collapsed.get( select_key, false )
 
 
 func _map_display_path( map:CustomInputMap ) -> String:
@@ -1031,16 +1037,16 @@ func _collect_collapsed( item:TreeItem, out:Dictionary ) -> void:
 	if item == null:
 		return
 
-	if item.collapsed and item.has_meta(&"__select_key"):
-		out[item.get_meta(&"__select_key")] = true
+	if item.collapsed and item.has_meta( &"__select_key" ):
+		out[item.get_meta( &"__select_key" )] = true
 	var child:TreeItem = item.get_first_child()
 	while child:
-		_collect_collapsed(child, out)
+		_collect_collapsed( child, out )
 		child = child.get_next()
 
 
 func _item_is_editable( item:TreeItem ) -> bool:
-	return item != null and item.get_meta(&"__editable", false)
+	return item != null and item.get_meta( &"__editable", false)
 
 
 func _populate_map_actions(
@@ -1056,7 +1062,7 @@ func _populate_map_actions(
 		return
 
 	if map == null:
-		var empty:TreeItem = action_tree.create_item(parent)
+		var empty:TreeItem = action_tree.create_item( parent )
 		empty.set_text( Column.ACTION, "(no map)" )
 		empty.set_selectable( Column.ACTION, false )
 		return
@@ -1080,6 +1086,7 @@ func _populate_map_actions(
 		for ev:InputEvent in shown_events:
 			if is_instance_valid( ev ):
 				events.append( ev )
+
 		var display_name:String = String( action_name )
 		if search_ev != null:
 			var event_match:bool = false
@@ -1186,16 +1193,16 @@ func _add_action_item(
 	var deadzone:float = action_info.action.get(
 			&"deadzone", InputAction.DEFAULT_TOGGLE_DEADZONE )
 	var action_item:TreeItem = action_tree.create_item( parent )
-	action_item.set_meta(&"__action", action_info.action)
-	action_item.set_meta(&"__name", action_info.name)
-	action_item.set_meta(&"__editable", action_info.editable)
-	action_item.set_meta(&"__select_key", select_key)
+	action_item.set_meta( &"__action", action_info.action)
+	action_item.set_meta( &"__name", action_info.name)
+	action_item.set_meta( &"__editable", action_info.editable)
+	action_item.set_meta( &"__select_key", select_key)
 	if owner_map != null:
-		action_item.set_meta(&"__map", owner_map)
-	action_item.collapsed = collapsed.get(select_key, false)
+		action_item.set_meta( &"__map", owner_map)
+	action_item.collapsed = collapsed.get( select_key, false )
 
 	# Joined rounded bar on cols 0–1 (engine prop_subsection_stylebox_left/right).
-	_apply_action_row_chrome(action_item)
+	_apply_action_row_chrome( action_item )
 
 	action_item.set_cell_mode( Column.ACTION, TreeItem.CELL_MODE_STRING )
 	action_item.set_text( Column.ACTION, action_info.name )
@@ -1232,7 +1239,7 @@ func _add_action_item(
 			"Remove Action" if action_info.editable else "Cannot Remove Action" )
 
 	if selected_key == select_key:
-		action_item.select(selected_col)
+		action_item.select( selected_col )
 
 	for evnt_idx:int in events.size():
 		var event:InputEvent = events[evnt_idx]
@@ -1241,7 +1248,7 @@ func _add_action_item(
 		var event_item:TreeItem = _add_action_event(
 				action_item, action_info, event, evnt_idx, event_key, owner_map)
 		if selected_key == event_key:
-			event_item.select(selected_col)
+			event_item.select( selected_col )
 
 
 func _add_action_event(
@@ -1252,12 +1259,12 @@ func _add_action_event(
 			event_key:String,
 			owner_map:CustomInputMap = null ) -> TreeItem:
 	var event_item:TreeItem = action_tree.create_item( action_item )
-	event_item.set_meta(&"__event", event)
-	event_item.set_meta(&"__index", evnt_idx)
-	event_item.set_meta(&"__editable", action_info.editable)
-	event_item.set_meta(&"__select_key", event_key)
+	event_item.set_meta( &"__event", event)
+	event_item.set_meta( &"__index", evnt_idx)
+	event_item.set_meta( &"__editable", action_info.editable)
+	event_item.set_meta( &"__select_key", event_key)
 	if owner_map != null:
-		event_item.set_meta(&"__map", owner_map)
+		event_item.set_meta( &"__map", owner_map)
 
 	# Preloaded script: class_name can be a placeholder while the plugin reloads.
 	event_item.set_text(
@@ -1292,45 +1299,46 @@ func _get_drag_data_fw( at_position:Vector2 ) -> Variant:
 	if selected == null:
 		selected = action_tree.get_selected()
 
-	if selected == null or not _item_is_editable(selected):
+	if selected == null or not _item_is_editable( selected ):
 		return null
 
-	if not selected.has_meta(&"__action") and not selected.has_meta(&"__event"):
+	if not selected.has_meta( &"__action" ) and not selected.has_meta( &"__event" ):
 		return null
 
 	var label:Label = Label.new()
 	label.text = selected.get_text( Column.ACTION )
-	action_tree.set_drag_preview(label)
+	action_tree.set_drag_preview( label )
 
 	var drag_data:Dictionary = {}
-	if selected.has_meta(&"__action"):
+	if selected.has_meta( &"__action" ):
 		drag_data[&"input_type"] = InputType.ACTION
-	if selected.has_meta(&"__event"):
+	if selected.has_meta( &"__event" ):
 		drag_data[&"input_type"] = InputType.EVENT
 	drag_data[&"source"] = selected.get_instance_id()
-	action_tree.set_drop_mode_flags(Tree.DROP_MODE_INBETWEEN)
+	action_tree.set_drop_mode_flags( Tree.DROP_MODE_INBETWEEN )
 	return drag_data
 
 
 func _can_drop_data_fw( at_position:Vector2, data:Variant ) -> bool:
-	if typeof(data) != TYPE_DICTIONARY: return false
+	if typeof( data ) != TYPE_DICTIONARY:
+		return false
 	var d:Dictionary = data
 	if not d.has( &"input_type" ): return false
 	var source_id:int = d.get( &"source", 0 )
-	var source:TreeItem = instance_from_id(source_id)
+	var source:TreeItem = instance_from_id( source_id )
 	var selected:TreeItem = action_tree.get_selected()
 	var item:TreeItem = action_tree.get_item_at_position( at_position )
 	if selected == null or item == null or item == source:
 		return false
 
-	if not _item_is_editable(selected) or not _item_is_editable(item):
+	if not _item_is_editable( selected ) or not _item_is_editable( item ):
 		return false
 
 	# Never drag across different map files.
-	if _map_from_item(selected) != _map_from_item(item):
+	if _map_from_item( selected ) != _map_from_item( item ):
 		return false
 
-	if d[&"input_type"] == InputType.ACTION and item.has_meta(&"__event"):
+	if d[&"input_type"] == InputType.ACTION and item.has_meta( &"__event" ):
 		return false
 
 	if d[&"input_type"] == InputType.EVENT and item.get_parent() != selected.get_parent():
@@ -1340,7 +1348,7 @@ func _can_drop_data_fw( at_position:Vector2, data:Variant ) -> bool:
 
 
 func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
-	if not _can_drop_data_fw(at_position, data):
+	if not _can_drop_data_fw( at_position, data ):
 		return
 
 	var selected:TreeItem = action_tree.get_selected()
@@ -1353,17 +1361,17 @@ func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 	var d:Dictionary = data
 
 	if d[&"input_type"] == InputType.ACTION:
-		_set_mutation_context(selected)
-		var relative_to:String = target.get_meta(&"__name")
-		var action_name:String = selected.get_meta(&"__name")
-		action_reordered.emit(action_name, relative_to, drop_above)
+		_set_mutation_context( selected )
+		var relative_to:String = target.get_meta( &"__name" )
+		var action_name:String = selected.get_meta( &"__name" )
+		action_reordered.emit( action_name, relative_to, drop_above )
 
 	elif d[&"input_type"] == InputType.EVENT:
-		_set_mutation_context(selected.get_parent())
-		var current_index:int = selected.get_meta(&"__index")
-		var target_index:int = target.get_meta(&"__index")
-		var parent_action:Dictionary = selected.get_parent().get_meta(&"__action")
-		var new_action:Dictionary = parent_action.duplicate(true)
+		_set_mutation_context( selected.get_parent() )
+		var current_index:int = selected.get_meta( &"__index" )
+		var target_index:int = target.get_meta( &"__index" )
+		var parent_action:Dictionary = selected.get_parent().get_meta( &"__action" )
+		var new_action:Dictionary = parent_action.duplicate( true )
 		var events:Array = new_action.get( &"events", [] )
 		var new_events:Array = []
 		for i:int in events.size():
@@ -1371,15 +1379,16 @@ func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 				continue
 			elif i == target_index:
 				if drop_above:
-					new_events.append(events[current_index])
-					new_events.append(events[target_index])
+					new_events.append( events[current_index])
+					new_events.append( events[target_index])
 				else:
-					new_events.append(events[target_index])
-					new_events.append(events[current_index])
+					new_events.append( events[target_index])
+					new_events.append( events[current_index])
 			else:
-				new_events.append(events[i])
+				new_events.append( events[i] )
+
 		new_action[&"events"] = new_events
-		action_edited.emit(selected.get_parent().get_meta(&"__name"), new_action)
+		action_edited.emit(selected.get_parent().get_meta( &"__name" ), new_action)
 
 #endregion Drag Drop
 
@@ -1398,10 +1407,11 @@ func _get_open_maps() -> Array[CustomInputMap]:
 	# Do not use is_instance_valid on Resources — editor proxies can fail that check
 	# (or pass it without a usable script), same class of bug as InputManager.
 	for m:CustomInputMap in open_maps:
-		if m != null and not out.has(m):
-			out.append(m)
+		if m != null and not out.has( m ):
+			out.append( m )
+
 	if out.is_empty() and edit_map != null:
-		out.append(edit_map)
+		out.append( edit_map )
 	return out
 
 
@@ -1410,15 +1420,15 @@ func _set_open_maps( maps:Array ) -> void:
 	for v:Variant in maps:
 		if v is CustomInputMap:
 			var m:CustomInputMap = v
-			if m != null and not open_maps.has(m):
-				open_maps.append(m)
+			if m != null and not open_maps.has( m ):
+				open_maps.append( m )
 
 
 func _map_from_item( item:TreeItem ) -> CustomInputMap:
 	var walk:TreeItem = item
 	while walk != null:
-		if walk.has_meta(&"__map"):
-			var m:Variant = walk.get_meta(&"__map")
+		if walk.has_meta( &"__map" ):
+			var m:Variant = walk.get_meta( &"__map" )
 			if m is CustomInputMap:
 				return m
 		walk = walk.get_parent()
@@ -1561,7 +1571,7 @@ func _submit_new_action( action_name:String ) -> void:
 	_apply_action_name_feedback( result )
 	if result[&"code"] != ActionNameError.OK:
 		if result[&"code"] != ActionNameError.EMPTY:
-			show_message( str(result[&"message"]) )
+			show_message( str( result[&"message"] ) )
 		return
 
 	# Emit first so host can read the name; clear after so text_changed
