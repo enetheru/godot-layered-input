@@ -1169,7 +1169,8 @@ func _forget_name( action_name:StringName ) -> void:
 	@warning_ignore_restore("return_value_discarded")
 
 
-# An unchanged name is already on the engine. A name that left the table has to leave the engine with it.
+# An unchanged name is already on the engine.
+# A name that left the table has to leave the engine with it.
 func _write_dirty( dirty:Dictionary[StringName, bool] ) -> void:
 	for action_name:StringName in _engine_absent:
 		if InputMap.has_action( action_name ):
@@ -1177,11 +1178,16 @@ func _write_dirty( dirty:Dictionary[StringName, bool] ) -> void:
 
 	_engine_absent.clear()
 
+	var present:Array[StringName] = []
 	for action_name:StringName in dirty:
 		if effective_map.actions.has( action_name ):
-			EngineBridge.apply_action( effective_map, action_name )
+			present.append( action_name )
 		elif InputMap.has_action( action_name ):
 			InputMap.erase_action( action_name )
+
+	# An empty list writes every name. Nothing left on the table is not that.
+	if not present.is_empty():
+		EngineBridge.apply_to_engine( effective_map, present )
 
 #endregion Compose
 

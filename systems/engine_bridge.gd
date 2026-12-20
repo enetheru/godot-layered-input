@@ -168,7 +168,10 @@ static func alias_from_engine() -> CustomInputMap:
 	return new_map
 
 
-## Push [param map] into the engine [InputMap] for each action name it contains.
+## Push names from [param map] into the engine [InputMap].
+## [param action_names] chooses the names. One name is an array of one element.
+## An empty array writes every name the map contains. A name the map does not
+## contain is skipped.
 ## [br]When [param do_merge] is [code]false[/code] (default), event objects that
 ## already match stay. A different deadzone is written with
 ## [method InputMap.action_set_deadzone]. Any other name is erased and added
@@ -177,81 +180,69 @@ static func alias_from_engine() -> CustomInputMap:
 ## deadzone is updated from [param map], and events are appended only when not
 ## already present ([method InputMap.action_has_event]). Null [InputAction]
 ## placeholders ensure the action exists at [member default_deadzone].
-static func apply_to_engine( map:CustomInputMap, do_merge:bool = false ) -> void:
-	for action_name:StringName in map.actions:
-		apply_action( map, action_name, do_merge )
+static func apply_to_engine(
+		map:CustomInputMap,
+		action_names:Array[StringName] = [],
+		do_merge:bool = false ) -> void:
+	# Empty means the whole map. The caller passed no list to narrow it.
+	var names:Array[StringName] = action_names
+	if names.is_empty():
+		names = map.actions.keys()
 
-
-## Writes one name from [param map] to the engine [InputMap].
-## [br]Event objects that already match stay. A different deadzone on that
-## name is written with [method InputMap.action_set_deadzone]. Any other
-## existing name is erased and added back from [param map].
-## Missing names are skipped. [param do_merge] appends events instead of replacing the name.
-static func apply_action(
-			map:CustomInputMap,
-			action_name:StringName,
-			do_merge:bool = false ) -> void:
-	if not map.actions.has( action_name ):
-		return
-
-	var ia:InputAction = map.actions[action_name]
-	if do_merge:
-		_merge_action_into_engine( action_name, ia )
-		return
-
-	var want_deadzone:float = (
-			ia.deadzone if is_instance_valid( ia ) else default_deadzone )
-
-	if InputMap.has_action( action_name ):
-		var live:Array[InputEvent] = InputMap.action_get_events( action_name )
-		var same_events:bool = false
-		if is_instance_valid( ia ):
-			same_events = map._same_event_objects( ia.events, live )
-		else:
-			same_events = live.is_empty()
-
-		if same_events:
-			if not is_equal_approx(
-					InputMap.action_get_deadzone( action_name ),
-					want_deadzone ):
-				InputMap.action_set_deadzone( action_name, want_deadzone )
-			return
-		InputMap.erase_action( action_name )
-
-	InputMap.add_action( action_name, want_deadzone )
-	if not is_instance_valid( ia ):
-		return
-
-	var evs:Array[InputEvent] = ia.events
-	for i:int in evs.size():
-		var ie:InputEvent = evs[i]
-		if is_instance_valid( ie ):
-			InputMap.action_add_event( action_name, ie )
-
-
-## [param do_merge] path for [method apply_action].
-## Keeps events the engine already has, writes the deadzone, and appends
-## only events that are missing. A null [InputAction] still creates the name
-## at [member default_deadzone], so a placeholder is not a missing action.
-static func _merge_action_into_engine( action_name:StringName, ia:InputAction ) -> void:
-	var deadzone:float = (
-			ia.deadzone if is_instance_valid( ia ) else default_deadzone )
-
-	if not InputMap.has_action( action_name ):
-		InputMap.add_action( action_name, deadzone )
-	else:
-		InputMap.action_set_deadzone( action_name, deadzone )
-	if not is_instance_valid( ia ):
-		return
-
-	var evs:Array[InputEvent] = ia.events
-	for i:int in evs.size():
-		var ie:InputEvent = evs[i]
-		if not is_instance_valid( ie ):
+	for action_name:StringName in names:
+		if not map.actions.has( action_name ):
 			continue
-		if InputMap.action_has_event( action_name, ie ):
+
+		var ia:InputAction = map.actions[action_name]
+		if do_merge:
+			var deadzone:float = (
+					ia.deadzone if is_instance_valid( ia ) else default_deadzone )
+
+			if not InputMap.has_action( action_name ):
+				InputMap.add_action( action_name, deadzone )
+			else:
+				InputMap.action_set_deadzone( action_name, deadzone )
+			if not is_instance_valid( ia ):
+				continue
+
+			var merge_evs:Array[InputEvent] = ia.events
+			for j:int in merge_evs.size():
+				var merge_ie:InputEvent = merge_evs[j]
+				if not is_instance_valid( merge_ie ):
+					continue
+				if InputMap.action_has_event( action_name, merge_ie ):
+					continue
+				InputMap.action_add_event( action_name, merge_ie )
 			continue
-		InputMap.action_add_event( action_name, ie )
+
+		var want_deadzone:float = (
+				ia.deadzone if is_instance_valid( ia ) else default_deadzone )
+
+		if InputMap.has_action( action_name ):
+			var live:Array[InputEvent] = InputMap.action_get_events( action_name )
+			var same_events:bool = false
+			if is_instance_valid( ia ):
+				same_events = map._same_event_objects( ia.events, live )
+			else:
+				same_events = live.is_empty()
+
+			if same_events:
+				if not is_equal_approx(
+						InputMap.action_get_deadzone( action_name ),
+						want_deadzone ):
+					InputMap.action_set_deadzone( action_name, want_deadzone )
+				continue
+			InputMap.erase_action( action_name )
+
+		InputMap.add_action( action_name, want_deadzone )
+		if not is_instance_valid( ia ):
+			continue
+
+		var evs:Array[InputEvent] = ia.events
+		for i:int in evs.size():
+			var ie:InputEvent = evs[i]
+			if is_instance_valid( ie ):
+				InputMap.action_add_event( action_name, ie )
 
 #endregion Engine
 
