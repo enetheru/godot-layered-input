@@ -37,19 +37,3 @@ What the Godot editor loads from `plugin.cfg`.
 | `ui/event_listener_line_edit.gd` | `EventListenerLineEdit`. Captures the next key, mouse button, or joy event as a bind. |
 | `ui/icon_cache.gd` | `IconCache`. Action icons from the project or the engine SVGs. |
 | `ui/res/sbf_*.tres` | `StyleBoxFlat` resources for the panel, the action row, the column title, the line edit, and the button states. |
-| `test/smoke_input_map_editor.gd` | Checks the global classes and that the editor scene loads. |
-| `test/smoke_input_map_editor.tscn` | The scene that runs that check. |
-
-## Documentation
-
-| File | Use |
-|------|-----|
-| `README.md` | [README](../README.md). How the addon came about, how to enable it, and where the files sit. |
-| `docs/Files.md` | This catalogue of the addon files. |
-| `docs/Runtime.md` | [[Runtime]]. What a running game loads. |
-| `docs/EditorPlugin.md` | [[EditorPlugin]]. The host, the project settings, the inspector, and export. |
-| `docs/InputManager.md` | [[InputManager]]. The autoload and the layer tree. |
-| `docs/Responder.md` | [[Responder]]. One layer. |
-| `docs/CustomInputMap.md` | [[CustomInputMap]]. The action table a layer contributes. |
-| `docs/InputAction.md` | [[InputAction]]. One row of that table. |
-| `docs/screenshot.jpg` | A [picture](screenshot.jpg) of the panel. |

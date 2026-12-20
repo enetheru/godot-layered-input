@@ -13,37 +13,43 @@ The existing node tree heirarchy was not an appropriate abstraction for what I
 was wanting, and its not the first time I have run into problems trying to use
 the `SceneTree`.
 
-So I created an `InputManager` auto load, ensured it was the last child or the root
-and that guarantees that it will process events before the rest of the tree.
+So I created an `InputManager` autoload. It keeps itself the last child of the
+root. Godot walks `_input` from the last child back toward the first, so this
+branch is the first entry point among the root's children.
 
 The `InputManager` holds a `ResponderTree`. The root of that tree is a
 `Responder`, and the other responders hang under it. They are records, not
 nodes in the scene.
 
-Each `Responder` has a reference to a `CustomInputMap` resource
+A `Responder` can hold a `CustomInputMap`. While `active` is set and
+`input_map` is set, the tree merges that map.
 
-The `CustomInputMap` resource contains a dictionary of action names, and
-`InputAction` resources. which is a 1:1 representation of what the editor provides.
+`CustomInputMap.actions` maps an action name to an `InputAction`, or to `null`
+when the name is reserved and still has no events. An `InputAction` stores the
+deadzone and the ordered events, the same pair an engine action stores.
 
 ## How it works:
 
-When a responder is added or removed, or its map or active flag changes the
-merge, the tree rebuilds once at idle and writes the actions onto the engine
-`InputMap`. Callers own layer lifetime (context, UI, agents).
+Adding or removing a responder, or turning its `active` flag on or off, updates
+the walks at that change. A change to the map, the flag, or the membership
+queues one compose when the contributed names change. The engine `InputMap`
+waits until idle, and that compose rewrites the names the edit touched.
+Callers own layer lifetime (context, UI, agents).
 
 > [!NOTE] It's important to note that any nodes processing input must only reference
-actions which are valid, or errors will be recevied in the console.
+actions which are valid, or errors will be received in the console.
 
-This gives us a layerable input map which is easily modifiable ar runtime by
+This gives us a layerable input map which is easily modifiable at runtime by
 re-arranging and managing the responder-tree.
 
-Where this de-couples from the main scene tree is that because the `InputManager` is
-the last child, its input processing comes first. The tree calls each responder's
-callbacks before the event reaches the rest of the scene.
+The autoload is the scene node this system adds. It forwards four viewport
+passes: `_input`, `_shortcut_input`, `_unhandled_key_input`, and
+`_unhandled_input`. The `_input` walk runs before the root's other children.
+The other three walks run on the later passes, after the GUI has seen the
+event. A callback marks the viewport handled to stop that pass.
 
-At the moment I tend to make my `Responder` overrides extra simple, and keep a
-priority list of delegates to forward input to, which keeps the input handling code
-on the objects in the main tree.
+Each slot holds one callable, and that callable can target an object in the
+main tree. Walk order is the priority, and the last child is read first.
 
 I believe this is similar to how other engines do things using pseudo trees, and
 whatever.
@@ -74,7 +80,8 @@ Prefix: `input_map_editor/` (Project → Project Settings → General, search �
 |---------|---------|--------|
 | `host_mode` | Dock | Enum: **Dock** · **Main screen** · **Inspector**. |
 | `auto_raise` | `true` | Focus dock / main screen when a map is selected. |
-| `default_deadzone` | `0.2` | Authoring default (more wiring later). |
+| `default_deadzone` | `0.2` | Deadzone a new action starts from. The editor and a running game both read this key. |
+| `default_toggle_deadzone` | `0.5` | Deadzone a toggle-style row starts from. |
 | `panel_min_height` | `280` | Min height for dock / inspector editors. |
 
 ## Requirements
@@ -83,22 +90,28 @@ Prefix: `input_map_editor/` (Project → Project Settings → General, search �
 
 ## Install
 
-1. This repository can be cloned into the addons folder, and names whatever, all internal references are relative.
-2. Enable **Layered Input** under Project → Project Settings → Plugins.
-3. (Optional) Add the InputManager to global autoloads `/systems/input_manager.gd`
+1. Copy this folder into the project as `addons/enetheru.layered-input`. Scenes and resources store that path.
+2. Enable **Layered Input** under Project → Project Settings → Plugins. That loads the editor. The autoload is a separate project setting.
+3. (Optional) Under Project Settings → Autoload, add `InputManager` with path `res://addons/enetheru.layered-input/systems/input_manager.gd`. The script's class is `_InputManager`, so the autoload can take the name `InputManager`.
 
 ## Usage
 
 ### Edit a resource in the editor
 
-Create or open a `CustomInputMap` `.tres`. The **Input Map** bottom panel loads it (same slot as Animation / Phantom Camera). Changes call `emit_changed()` so the asset can be saved.
+Select a `CustomInputMap` in the inspector. The Input Map editor loads that resource. `host_mode` chooses the host: an `EditorDock` whose default slot is the bottom (it can float or sit in another slot), a main-screen tab named Input Map, or the inspector for the resource. Edits call `emit_changed()`, so Godot can save the `.tres`.
 
 ### Runtime layers
 
+`responder.gd` has no `class_name`. Preload it. Assign `input`, `shortcut_input`, `unhandled_key_input`, or `unhandled_input` when the layer should handle an event. The autoload name in the sample is `InputManager`.
+
 ```gdscript
+const Responder = preload("res://addons/enetheru.layered-input/systems/responder.gd")
+
 var layer := CustomInputMap.new()
+var jump := InputEventKey.new()
+jump.keycode = KEY_SPACE
 layer.add_action(&"jump")
-# bind events...
+layer.add_action_event(&"jump", jump)
 
 var responder := Responder.new()
 responder.input_map = layer
@@ -111,6 +124,8 @@ InputManager.add_responder(responder)
 
 ## Export
 
-`export_plugin.gd` reads `.exportignore` and calls `skip()` so editor-only
-files (plugin entry, smoke tests, README, docs) are not packed into exports.
-Runtime `systems/` and in-game `ui/` remain available in the pck.
+`export_plugin.gd` reads `.exportignore` and calls `skip()` on a matching path.
+That file skips the plugin entry, the export plugin, `settings/`, `ui/`, this
+README, and `docs/`. `settings/` includes `default_input_map.tres`, the stock
+map on the root responder. `systems/` stays in the pck, and so do
+`host_session.gd` and `inspector_plugin.gd`.

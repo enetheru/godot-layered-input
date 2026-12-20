@@ -8,8 +8,8 @@ plugin.gd.uid
 export_plugin.gd
 export_plugin.gd.uid
 
-# Headless smoke / tests
-test/
+settings/
+ui/
 
 # Docs
 README.md
