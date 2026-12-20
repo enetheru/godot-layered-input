@@ -243,10 +243,6 @@ func _on_add_action_pressed() -> void:
 	var typed:String = add_action_le.text
 	_submit_new_action( typed )
 
-
-func _on_add_action_submitted( submitted:String ) -> void:
-	_submit_new_action( submitted )
-
 #endregion Add Action
 
 func _on_action_edited() -> void:
@@ -449,8 +445,8 @@ func _on_host_action_edited( action_name:String, new_action:Dictionary ) -> void
 		return
 
 	var key:StringName = action_name
-	var deadzone:float = new_action.get( &"deadzone", new_action.get( &"deadzone", EngineBridge.default_deadzone ) )
-	var event_list:Array = new_action.get( &"events", new_action.get( &"events", [] ) )
+	var deadzone:float = new_action.get( &"deadzone", EngineBridge.default_deadzone )
+	var event_list:Array = new_action.get( &"events", [] )
 	var wanted:Array[InputEvent] = []
 	for v:Variant in event_list:
 		var ev:InputEvent = v
@@ -586,7 +582,7 @@ func _ready() -> void:
 	_connect_sig( event_listener_edit.event_changed, _on_search_event_changed )
 	_connect_sig( clear_all_btn.pressed, _on_clear_all_search )
 	_connect_sig( add_action_le.text_changed, _on_add_edit_text_changed )
-	_connect_sig( add_action_le.text_submitted, _on_add_action_submitted )
+	_connect_sig( add_action_le.text_submitted, _submit_new_action )
 	_connect_sig( add_btn.pressed, _on_add_action_pressed )
 	_connect_sig( root_cb.toggled, _on_view_toggles_changed.unbind( 1 ) )
 	_connect_sig( effective_cb.toggled, _on_view_toggles_changed.unbind( 1 ) )
@@ -714,7 +710,9 @@ func _refresh_tree() -> void:
 		var parent:TreeItem = root
 		if multi_section or not _show_root:
 			parent = _make_section_item(root, "Effective Actions (read-only)", &"section_effective")
-		var effective:CustomInputMap = _get_effective_map()
+		var effective:CustomInputMap = null
+		if not Engine.is_editor_hint() and is_instance_valid( input_manager ):
+			effective = input_manager.effective_map
 		_populate_map_actions(
 				parent,
 				effective,
@@ -887,10 +885,6 @@ func _apply_mode_ui() -> void:
 		loaded_cb.set_pressed_no_signal(_show_loaded)
 
 
-func _apply_resource_edit_ui() -> void:
-	_apply_mode_ui()
-
-
 ## Show the effective (engine) map view and refresh the tree.
 func load_from_engine( _builtins_prefix:String = "ui_" ) -> void:
 	# Snapshot engine into a temporary display via effective view.
@@ -930,19 +924,6 @@ func _ensure_button_icons() -> void:
 	add_btn.icon = IconCache.get_icon(&"ADD")
 
 
-func _title_bg() -> Color:
-	if has_theme_color(&"dark_color_2", &"Editor"):
-		return get_theme_color(&"dark_color_2", &"Editor")
-	return Color(0.106, 0.106, 0.106, 1.0)
-
-
-func _subsection_fill() -> Color:
-	# Prefer editor subsection stylebox colour when present.
-	if has_theme_color(&"prop_subsection_stylebox_color", &"Editor"):
-		return get_theme_color(&"prop_subsection_stylebox_color", &"Editor")
-	return Color(0.196, 0.196, 0.196, 1.0)
-
-
 func _apply_action_row_chrome( item:TreeItem ) -> void:
 	# Transparent bg colour (engine prop_subsection is alpha 0); StyleBoxes paint the bar.
 	var transparent:Color = Color( 1, 1, 1, 0 )
@@ -963,38 +944,11 @@ func                        __Filters________________              ()->void:pass
 # │|_| |_|_|\__\___|_| /__/
 # ╰─────────────────────────
 
-func _has_filters() -> bool:
-	return (
-			not filter_name_le.text.is_empty()
-			or is_instance_valid(event_listener_edit.get_event())
-	)
-
-
 func _update_clear_all_enabled() -> void:
-	clear_all_btn.disabled = not _has_filters()
-
-
-func _should_display_action( action_name:String, events:Array ) -> bool:
 	var search_ev:InputEvent = event_listener_edit.get_event()
-	var event_match:bool = true
-	if search_ev != null:
-		event_match = false
-		for v:Variant in events:
-			var ev:InputEvent = v
-			if ev != null and ev.is_match( search_ev, true ):
-				event_match = true
-				break
-
-	var name_filter:String = filter_name_le.text.strip_edges()
-	return event_match and (
-			name_filter.is_empty() or name_filter.is_subsequence_ofn( action_name ) )
-
-
-func _format_input_event_text( event:InputEvent, include_device:bool = true ) -> String:
-	if event == null:
-		return ""
-	# Preloaded script: class_name can be a placeholder while the plugin reloads.
-	return EventListenerLineEdit.get_event_text( event, include_device )
+	clear_all_btn.disabled = (
+			filter_name_le.text.is_empty()
+			and not is_instance_valid( search_ev ) )
 
 
 
@@ -1110,6 +1064,9 @@ func _populate_map_actions(
 			empty.set_meta( &"__map", owner_map )
 		return
 
+	# Read the filters once. Each row only compares.
+	var search_ev:InputEvent = event_listener_edit.get_event()
+	var name_filter:String = filter_name_le.text.strip_edges()
 	for action_name:StringName in action_names:
 		var events:Array = []
 		var shown:InputAction = map.actions.get( action_name )
@@ -1117,11 +1074,21 @@ func _populate_map_actions(
 		for ev:InputEvent in shown_events:
 			if is_instance_valid( ev ):
 				events.append( ev )
-		if not _should_display_action( String( action_name ), events ):
+		var display_name:String = String( action_name )
+		if search_ev != null:
+			var event_match:bool = false
+			for match_ev:InputEvent in events:
+				if match_ev != null and match_ev.is_match( search_ev, true ):
+					event_match = true
+					break
+			if not event_match:
+				continue
+		if not name_filter.is_empty() \
+		and not name_filter.is_subsequence_ofn( display_name ):
 			continue
 
 		var info:ActionInfo = ActionInfo.new()
-		info.name = String( action_name )
+		info.name = display_name
 		var shown_deadzone:float = (
 				shown.deadzone if shown != null
 				else EngineBridge.default_deadzone )
@@ -1241,8 +1208,7 @@ func _add_action_item(
 				action_info.action_initial.get( &"deadzone", null )
 				== action_info.action.get( &"deadzone", null ) )
 		var initial_events:Array = action_info.action_initial.get( &"events", [] )
-		var action_events:Array = action_info.action.get( &"events", [] )
-		var events_eq:bool = _event_arrays_equal( initial_events, action_events )
+		var events_eq:bool = _event_arrays_equal( initial_events, events )
 		var action_eq:bool = deadzone_eq and events_eq
 		action_item.set_meta( &"__action_initial", action_info.action_initial )
 		action_item.add_button(
@@ -1262,7 +1228,7 @@ func _add_action_item(
 	if selected_key == select_key:
 		action_item.select(selected_col)
 
-	for evnt_idx:int in range(events.size()):
+	for evnt_idx:int in events.size():
 		var event:InputEvent = events[evnt_idx]
 		if event == null: continue
 		var event_key:String = "%s#%d" % [select_key, evnt_idx]
@@ -1287,7 +1253,9 @@ func _add_action_event(
 	if owner_map != null:
 		event_item.set_meta(&"__map", owner_map)
 
-	event_item.set_text( Column.ACTION, _format_input_event_text( event, true ) )
+	# Preloaded script: class_name can be a placeholder while the plugin reloads.
+	event_item.set_text(
+			Column.ACTION, EventListenerLineEdit.get_event_text( event, true ) )
 	event_item.set_icon( Column.ACTION, IconCache.for_event( event ) )
 	event_item.set_icon_max_width( Column.ACTION, TREE_BUTTON_SIZE.x )
 	# Column.DEADZONE left empty (align under deadzone).
@@ -1392,7 +1360,7 @@ func _drop_data_fw( at_position:Vector2, data:Variant ) -> void:
 		var new_action:Dictionary = parent_action.duplicate(true)
 		var events:Array = new_action.get( &"events", [] )
 		var new_events:Array = []
-		for i:int in range(events.size()):
+		for i:int in events.size():
 			if i == current_index:
 				continue
 			elif i == target_index:
@@ -1478,7 +1446,7 @@ func _replace_action_event_at(
 	var ia:InputAction = map.ensure_action( action_name )
 	var rebuilt:Array[InputEvent] = []
 	var n:int = ia.events.size()
-	for i:int in range( n ):
+	for i:int in n:
 		if i == index:
 			rebuilt.append( event )
 			continue
@@ -1521,13 +1489,6 @@ func _get_target_map() -> CustomInputMap:
 	return null
 
 
-func _get_effective_map() -> CustomInputMap:
-	if Engine.is_editor_hint() or not is_instance_valid(input_manager):
-		return null
-
-	return input_manager.effective_map
-
-
 ## Validate [param action_name] for add/rename.
 ## Returns [code]{&"code": ActionNameError, &"message": String, &"bad_chars": String}[/code].
 func _check_new_action_name( action_name:String ) -> Dictionary:
@@ -1554,7 +1515,7 @@ func _check_new_action_name( action_name:String ) -> Dictionary:
 			&"bad_chars": "",
 		}
 
-	if _map_has_action( map, action_name ):
+	if map.actions.has( action_name ):
 		return {
 			&"code": ActionNameError.DUPLICATE,
 			&"message": "An action with the name '%s' already exists." % action_name,
@@ -1582,17 +1543,6 @@ func _apply_action_name_feedback( result:Dictionary ) -> void:
 		add_action_le.tooltip_text = msg
 		# Light error tint on the field (theme-independent).
 		add_action_le.modulate = Color( 1.0, 0.85, 0.85 )
-
-
-func _map_has_action( map:CustomInputMap, action_name:String ) -> bool:
-	if map == null:
-		return false
-
-	return map.actions.has( action_name )
-
-
-func _target_has_action( action_name:String ) -> bool:
-	return _map_has_action( _get_target_map(), action_name )
 
 
 func _submit_new_action( action_name:String ) -> void:
@@ -1718,16 +1668,11 @@ func _sync_open_map_changed_signals() -> void:
 #       ██ ██   ████    ██    ███████ ██   ██ ██   ████ ██   ██ ███████        #
 func                        ________INTERNAL_________              ()->void:pass
 
-static func _is_action_name_valid( action_name:String ) -> bool:
-	return _invalid_action_name_chars( action_name ).is_empty() \
-			and not action_name.is_empty()
-
-
 ## Characters rejected by the engine ActionMapEditor: / : " = \ and controls.
 static func _invalid_action_name_chars( action_name:String ) -> String:
 	var seen:Dictionary = {}
 	var bad:String = ""
-	for i:int in range( action_name.length() ):
+	for i:int in action_name.length():
 		var c:int = action_name.unicode_at( i )
 		var reject:bool = c < 32
 		if not reject:
@@ -1758,7 +1703,7 @@ static func _event_arrays_equal( a:Array, b:Array ) -> bool:
 	if a.size() != b.size():
 		return false
 
-	for i:int in range( a.size() ):
+	for i:int in a.size():
 		var ea:InputEvent = a[i]
 		var eb:InputEvent = b[i]
 		if ea == null and eb == null:
