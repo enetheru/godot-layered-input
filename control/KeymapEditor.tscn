@@ -1,26 +1,25 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://d4m8usyjj0e1r"]
 
 [ext_resource type="Script" uid="uid://b7i4ymphdcpgi" path="res://addons/enetheru.layered-input/control/KeymapEditor.gd" id="1_script"]
 
-[node name="KeymapEditor" type="PopupPanel"]
+[node name="KeymapEditor" type="PopupPanel" unique_id=947498620]
 oversampling_override = 1.0
 title = "Keymap"
-exclusive = true
 size = Vector2i(720, 480)
-visible = false
+visible = true
+exclusive = true
 unresizable = false
 borderless = false
 script = ExtResource("1_script")
 
-[node name="Margin" type="MarginContainer" parent="."]
-layout_mode = 1
+[node name="Margin" type="MarginContainer" parent="." unique_id=1320905669]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 0.0
-offset_top = 0.0
-offset_right = 0.0
-offset_bottom = 0.0
+offset_left = 4.0
+offset_top = 4.0
+offset_right = -4.0
+offset_bottom = -4.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/margin_left = 12
@@ -28,102 +27,100 @@ theme_override_constants/margin_top = 12
 theme_override_constants/margin_right = 12
 theme_override_constants/margin_bottom = 12
 
-[node name="Layout" type="VBoxContainer" parent="Margin"]
+[node name="Layout" type="VBoxContainer" parent="Margin" unique_id=185305879]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Header" type="HBoxContainer" parent="Margin/Layout"]
+[node name="Header" type="HBoxContainer" parent="Margin/Layout" unique_id=869483598]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Title" type="Label" parent="Margin/Layout/Header"]
+[node name="Title" type="Label" parent="Margin/Layout/Header" unique_id=646217831]
 layout_mode = 2
 text = "Keymap"
 
-[node name="Status" type="Label" parent="Margin/Layout/Header"]
+[node name="Status" type="Label" parent="Margin/Layout/Header" unique_id=376943561]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Default"
 clip_text = true
 
-[node name="Revert" type="Button" parent="Margin/Layout/Header"]
+[node name="Revert" type="Button" parent="Margin/Layout/Header" unique_id=748607129]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Revert"
 
-[node name="Close" type="Button" parent="Margin/Layout/Header"]
+[node name="Close" type="Button" parent="Margin/Layout/Header" unique_id=1023311334]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Close"
 
-[node name="Columns" type="HBoxContainer" parent="Margin/Layout"]
+[node name="Columns" type="HBoxContainer" parent="Margin/Layout" unique_id=374567407]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 12
 
-[node name="Actions" type="ItemList" parent="Margin/Layout/Columns"]
+[node name="Actions" type="ItemList" parent="Margin/Layout/Columns" unique_id=662193283]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(320, 280)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 
-[node name="EventColumn" type="VBoxContainer" parent="Margin/Layout/Columns"]
+[node name="EventColumn" type="VBoxContainer" parent="Margin/Layout/Columns" unique_id=1000102890]
 custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 8
 
-[node name="ActionTitle" type="Label" parent="Margin/Layout/Columns/EventColumn"]
+[node name="ActionTitle" type="Label" parent="Margin/Layout/Columns/EventColumn" unique_id=1279460832]
 unique_name_in_owner = true
 layout_mode = 2
 
-[node name="Events" type="ItemList" parent="Margin/Layout/Columns/EventColumn"]
+[node name="Events" type="ItemList" parent="Margin/Layout/Columns/EventColumn" unique_id=57036806]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 160)
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="DeadzoneRow" type="HBoxContainer" parent="Margin/Layout/Columns/EventColumn"]
+[node name="DeadzoneRow" type="HBoxContainer" parent="Margin/Layout/Columns/EventColumn" unique_id=236024617]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="DeadzoneLabel" type="Label" parent="Margin/Layout/Columns/EventColumn/DeadzoneRow"]
+[node name="DeadzoneLabel" type="Label" parent="Margin/Layout/Columns/EventColumn/DeadzoneRow" unique_id=1315492602]
 layout_mode = 2
 text = "Deadzone"
 
-[node name="Deadzone" type="SpinBox" parent="Margin/Layout/Columns/EventColumn/DeadzoneRow"]
+[node name="Deadzone" type="SpinBox" parent="Margin/Layout/Columns/EventColumn/DeadzoneRow" unique_id=1446515962]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-min_value = 0.0
 max_value = 1.0
 step = 0.01
 value = 0.2
 editable = false
 
-[node name="BindRow" type="HBoxContainer" parent="Margin/Layout/Columns/EventColumn"]
+[node name="BindRow" type="HBoxContainer" parent="Margin/Layout/Columns/EventColumn" unique_id=1236579139]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="AddBinding" type="Button" parent="Margin/Layout/Columns/EventColumn/BindRow"]
+[node name="AddBinding" type="Button" parent="Margin/Layout/Columns/EventColumn/BindRow" unique_id=1985497608]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 disabled = true
 text = "Add binding"
 
-[node name="RemoveBinding" type="Button" parent="Margin/Layout/Columns/EventColumn/BindRow"]
+[node name="RemoveBinding" type="Button" parent="Margin/Layout/Columns/EventColumn/BindRow" unique_id=36094671]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 disabled = true
 text = "Remove"
 
-[node name="Hint" type="Label" parent="Margin/Layout"]
+[node name="Hint" type="Label" parent="Margin/Layout" unique_id=1980000500]
 unique_name_in_owner = true
 layout_mode = 2
 autowrap_mode = 3
-text = ""
