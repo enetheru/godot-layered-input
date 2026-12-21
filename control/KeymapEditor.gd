@@ -77,7 +77,7 @@ var _user_file_rejected:bool = false
 ## Row order for [member _actions]. [ItemList] metadata does not keep a [StringName].
 var _action_names:Array[StringName] = []
 
-## Action names, with their bindings on the same row.
+## Action names. The selected name's events are [member _events].
 @onready var _actions:ItemList = %Actions
 
 ## Bindings for the selected action.
@@ -602,22 +602,8 @@ func _fill_actions() -> void:
 		var index:int = 0
 		for action_name:StringName in _template.actions:
 			_action_names.append( action_name )
-			# The row is the map: bindings are readable without opening each action.
-			var line:String = String( action_name )
-			var ia:InputAction = _shown_action( action_name )
-			if is_instance_valid( ia ):
-				var parts:PackedStringArray = PackedStringArray()
-				var events:Array[InputEvent] = ia.events
-				for i:int in events.size():
-					var ev:InputEvent = events[i]
-					if is_instance_valid( ev ):
-						@warning_ignore( "return_value_discarded" )
-						parts.append( ev.as_text() )
-				if not parts.is_empty():
-					line = "%s - %s" % [ action_name, ", ".join( parts ) ]
-
 			@warning_ignore( "return_value_discarded" )
-			_actions.add_item( line )
+			_actions.add_item( action_name )
 			if action_name == keep:
 				select_index = index
 			index += 1
@@ -636,7 +622,7 @@ func _fill_events() -> void:
 			not action_name.is_empty()
 			and is_instance_valid( _template )
 			and _template.actions.has( action_name ) )
-	_action_title.text = String( action_name ) if has_action else ""
+	_action_title.text = str(action_name) if has_action else ""
 
 	var ia:InputAction = null
 	if has_action:
