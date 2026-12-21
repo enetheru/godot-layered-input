@@ -375,25 +375,14 @@ func                        ________OVERRIDES________              ()->void:pass
 
 func _ready() -> void:
 	_hint.text = IDLE_HINT
-	@warning_ignore( "int_as_enum_without_cast" )
-	var _actions_hook:Error = _actions.item_selected.connect(
-			_on_actions_item_selected )
-	@warning_ignore( "int_as_enum_without_cast" )
-	var _events_hook:Error = _events.item_selected.connect(
-			_on_events_item_selected )
-	@warning_ignore( "int_as_enum_without_cast" )
-	var _add_hook:Error = _add_button.pressed.connect( _on_add_pressed )
-	@warning_ignore( "int_as_enum_without_cast" )
-	var _remove_hook:Error = _remove_button.pressed.connect( _on_remove_pressed )
-	@warning_ignore( "int_as_enum_without_cast" )
-	var _revert_hook:Error = _revert_button.pressed.connect( _on_revert_pressed )
-	@warning_ignore( "int_as_enum_without_cast" )
-	var _close_hook:Error = _close_button.pressed.connect( hide )
-	@warning_ignore( "int_as_enum_without_cast" )
-	var _request_hook:Error = close_requested.connect( hide )
-	@warning_ignore( "int_as_enum_without_cast" )
-	var _deadzone_hook:Error = _deadzone.value_changed.connect(
-			_on_deadzone_value_changed )
+	var _actions_hook:Error = _actions.item_selected.connect( _on_actions_item_selected ) as Error
+	var _events_hook:Error = _events.item_selected.connect( _on_events_item_selected ) as Error
+	var _add_hook:Error = _add_button.pressed.connect( _on_add_pressed ) as Error
+	var _remove_hook:Error = _remove_button.pressed.connect( _on_remove_pressed ) as Error
+	var _revert_hook:Error = _revert_button.pressed.connect( _on_revert_pressed ) as Error
+	var _close_hook:Error = _close_button.pressed.connect( hide ) as Error
+	var _request_hook:Error = close_requested.connect( hide ) as Error
+	var _deadzone_hook:Error = _deadzone.value_changed.connect( _on_deadzone_value_changed ) as Error
 
 
 func _notification( what:int ) -> void:
@@ -545,9 +534,8 @@ func save() -> Error:
 		map_saved.emit( user_map )
 		return OK
 
-	@warning_ignore( "int_as_enum_without_cast" )
 	var err:Error = ResourceSaver.save(
-			user_map, user_path, ResourceSaver.FLAG_CHANGE_PATH )
+			user_map, user_path, ResourceSaver.FLAG_CHANGE_PATH ) as Error
 	if err != OK:
 		_status.text = error_string( err )
 		return err
@@ -756,5 +744,4 @@ func _refresh_status() -> void:
 ## The caller has already checked that [member user_path] names a file.
 func _delete_user_file() -> Error:
 	var abs_path:String = ProjectSettings.globalize_path( user_path )
-	@warning_ignore( "int_as_enum_without_cast" )
-	return DirAccess.remove_absolute( abs_path )
+	return DirAccess.remove_absolute( abs_path ) as Error
