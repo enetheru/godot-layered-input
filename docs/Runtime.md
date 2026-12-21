@@ -1,52 +1,37 @@
 # Runtime
+This file describes the code a running game loads.
 
-This is the code a running game loads. [[EditorPlugin]] writes the `.tres` files in the editor. Gameplay events arrive through this side.
+Runtime is enabled by adding an autoload named `InputManager` whose script is `systems/input_manager.gd`. 
+The `class_name` in the script is `_InputManager` so that the autoload can be named `InputManager` which is what the addon code expects. 
 
-## Enablement
-
-The project turns this side on by adding an autoload named `InputManager` whose script is `systems/input_manager.gd`. That name is what game code calls. The class in the script is `_InputManager`, because the autoload name already occupies `InputManager`. Enabling the plugin in the Plugins list loads the editor panel and leaves this autoload alone.
-
-`InputManager` has two jobs, and both use the `ResponderTree` in `systems/responder_tree.gd`:
-
-- Compose each active [[CustomInputMap]] into one engine `InputMap`.
-- Distribute `InputEvent`s apart from the `SceneTree` layout.
-
-[[InputManager]] is that autoload. [[Responder]] is one layer. [[InputAction]] is one row.
-
+> [!NOTE] Enabling the plugin in the editor Plugins list does not add this autoload. that is left upto the game developer.
 ## Stock map
-
 `settings/default_input_map.tres` is the `CustomInputMap` the tree assigns to the root responder, so a project has a base layer before game code adds one. The file sits in `settings/` beside the editor options. Those scripts configure the panel. This file is a map the game merges.
 
 `EngineBridge.engine_baseline` in `systems/engine_bridge.gd` is the startup engine map. The first read calls `alias_from_engine`, which keeps the engine's event objects. A later compose uses that read, so it does not recapture the table it just wrote. `from_engine` is the copying snapshot. A name only the engine had stays as the engine's event. The stock map shares its events the same way. A name a gameplay responder defines replaces that row with a copy.
+## Logging
+`settings/logging.gd` is the backend. `settings/logging_builtin.gd` writes with `print`. 
+A project may point `Backend` at another script. 
+Nothing registers a global name for it, so another addon keeps its own backend. 
+`settings/settings.gd` logs here when a copy between the options resource and `ProjectSettings` fails.
+# Input Manager
+Script file is `systems/input_manager.gd`. 
+The class_name is `_InputManager`
 
+`InputManager` has two jobs:
+
+- Compose [[CustomInputMap]] from `Responders` in the `ResponderTree` into one map and apply it to the engine.
+- Relay received `InputEvent` to delegates according to the tree order.
+
+The autoload `InputManager` is the `Node` that receives `_input`, `_input`, `_input`, `_input`.
 ## Last child
-
 Godot walks `_input` from the last child back toward the first, so the autoload stays the last child of the root. `_enter_tree` connects the parent's `child_order_changed`, deferred. `_on_parent_child_order_changed` calls `move_child(self, -1)` when this node is no longer last. The connect is deferred because the `SceneTree` is in the middle of adding nodes.
 
-## Leaving the tree
-
+## Leaving the SceneTree
 `_exit_tree` disconnects that order signal and the pass signal, sets `tree` null, and calls `clear_default_input_map_cache()`. The engine `InputMap` remains in the state the last `EngineBridge.apply_to_engine` left, because teardown can run while that frame is still using those actions.
+## The `ResponderTree`
 
-## Export and logging
-
-`export_plugin.gd` keeps `systems/` and `ui/`. The plugin entry, `test/`, the README, and `docs/` stay in the repository.
-
-`settings/logging.gd` is the backend. `settings/logging_builtin.gd` writes with `print`. A project may point `Backend` at another script. Nothing registers a global name for it, so another addon keeps its own backend. `settings/settings.gd` logs here when a copy between the options resource and `ProjectSettings` fails.
-
-## Files
-
-The runtime half of [[Files]] is the script list.
-# Input Manager
-
-[[Runtime]] is how a game turns this node on.
-
-The autoload class is `_InputManager` in `systems/input_manager.gd`. A layer is a [[Responder]]. A layer's table is a [[CustomInputMap]]. This page is the runtime side. [[EditorPlugin]] writes the tables in the editor.
-
-The autoload is the one node the viewport calls. It owns a `ResponderTree`. `add_responder` and `remove_responder` edit that tree. The layer record stays with its owner.
-
-## The branch
-
-This system keeps its own tree of layers, and one node in Godot's tree so the viewport will call it. The main scene graph stays the scene graph.
+This system keeps its own tree of layers, and one node in Godot's tree so the viewport will call it.
 
 Godot delivers `_input` in reverse depth-first order. For any node it visits children from last to first, then the node itself. `_unhandled_input` and `_unhandled_key_input` are later passes. Controls sit between `_input` and `_unhandled_input`.
 
@@ -80,7 +65,7 @@ A slot holds one callable. A list of targets on one slot waits until a layer nee
 
 # ResponderTree
 
-`systems/responder_tree.gd` is preloaded as `ResponderTree`. It registers no global class. [[InputManager]] owns the tree the viewport calls.
+`InputManager` owns the tree the viewport calls.
 
 ## One meaning
 
@@ -96,23 +81,16 @@ A menu in front clears jump by writing that name with no events. The compose kee
 
 # Responder
 
-`systems/responder.gd` is one layer. It has no `class_name`. A caller preloads it:
+`systems/responder.gd` is one layer. It has no `class_name` so callers need to preload it.
 
-`{gdscript} const Responder = preload("res://addons/enetheru.layered-input/systems/responder.gd")`
-
-[[CustomInputMap]] and [[InputAction]] register global classes, because the editor and the inspector already treat them as resources. The public fields are a closed set. The record stays that size.
-
-## The callable
+## The `Callable`'s
 
 A caller fills the passes it handles and leaves the others empty. The callable may forward to a target that already lives on the world or the UI. Adding the responder leaves that target where it is.
 
 ## Contribution
 
-A child is a context of its own. An active child with a map stays in the table when its parent is inactive.
-
-## Before the link
-
-An edit made before the record is linked waits, because the tree pointer is empty. The pointer is written when the record is linked, and that is when the tree learns the edit.
+A child is a context of its own. 
+An active child with a map stays in the table when its parent is inactive.
 
 # Custom input map
 
