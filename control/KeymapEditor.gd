@@ -30,6 +30,9 @@ const JOY_MOTION_CAPTURE:float = 0.5
 ## Shown when the popup is not waiting for a key.
 const IDLE_HINT:String = "Pick an action and change its events."
 
+## Preferred size of the popup. The parent viewport is a tighter limit.
+const POPUP_SIZE:Vector2i = Vector2i( 720, 480 )
+
 
 # ██████  ██████   ██████  ██████  ███████ ██████  ████████ ██ ███████ ███████ #
 # ██   ██ ██   ██ ██    ██ ██   ██ ██      ██   ██    ██    ██ ██      ██      #
@@ -468,6 +471,7 @@ func prepare( source:CustomInputMap = null ) -> void:
 ## Load the maps and show the popup.
 ## [br][param source] replaces [member source_map] when it is set.
 ## [br]Add the popup to the tree before calling this.
+## [br]The window is kept at most [constant POPUP_SIZE], and inside the parent viewport.
 func open( source:CustomInputMap = null ) -> void:
 	if not is_inside_tree() or not is_instance_valid( _actions ):
 		push_error( "KeymapEditor.open: add the popup to the tree first" )
@@ -476,8 +480,43 @@ func open( source:CustomInputMap = null ) -> void:
 	prepare( source )
 	_set_listening( false )
 	_fill_actions()
-	popup_centered( Vector2i( 720, 480 ) )
+
+	# The first contents minimum is unconstrained, and set_size grows up to it.
+	_fit_open_size()
+	popup_centered( size )
+	_fit_open_size.call_deferred()
 	_actions.grab_focus()
+
+
+## Cap the window at [constant POPUP_SIZE] or the parent viewport, whichever is smaller.
+## [br][method Window.set_size] grows back to the contents minimum unless [member Window.max_size] forbids it.
+func _fit_open_size() -> void:
+	var parent_rect:Rect2i
+	if is_embedded():
+		var above:Node = get_parent()
+		if above == null:
+			return
+
+		# This window is its own viewport. The parent holds the game view.
+		var view:Rect2 = above.get_viewport().get_visible_rect()
+		parent_rect = Rect2i( Vector2i( view.position ), Vector2i( view.size ) )
+	else:
+		var screen:int = DisplayServer.window_get_current_screen()
+		parent_rect = DisplayServer.screen_get_usable_rect( screen )
+
+	if parent_rect.size.x < 1 or parent_rect.size.y < 1:
+		return
+
+	var limit:Vector2i = parent_rect.size
+	var wanted:Vector2i = Vector2i(
+			mini( POPUP_SIZE.x, limit.x ),
+			mini( POPUP_SIZE.y, limit.y ) )
+	max_size = wanted
+	size = wanted
+	var place:Vector2i = parent_rect.position
+	place.x += ( limit.x - wanted.x ) >> 1
+	place.y += ( limit.y - wanted.y ) >> 1
+	position = place
 
 
 ## Write [member user_path], or delete it when [member user_map] is empty.
