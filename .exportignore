@@ -8,7 +8,16 @@ plugin.gd.uid
 export_plugin.gd
 export_plugin.gd.uid
 
-settings/
+# settings/default_input_map.tres stays in the pck. responder_tree.gd preloads it.
+settings/input_map_editor_settings.gd
+settings/input_map_editor_settings.gd.uid
+settings/logging.gd
+settings/logging.gd.uid
+settings/logging_builtin.gd
+settings/logging_builtin.gd.uid
+settings/settings.gd
+settings/settings.gd.uid
+settings/settings_helper.gd.uid
 ui/
 
 # Docs

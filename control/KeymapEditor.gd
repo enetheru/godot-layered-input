@@ -180,7 +180,8 @@ func _on_remove_pressed() -> void:
 func _on_revert_pressed() -> void:
 	_set_listening( false )
 	if not user_path.is_empty() and ResourceLoader.exists( user_path ):
-		var remove_err:Error = _delete_user_file()
+		# user:// is not a res:// path. Delete needs the OS path.
+		var remove_err:Error = DirAccess.remove_absolute( ProjectSettings.globalize_path( user_path ) ) as Error
 		if remove_err != OK:
 			_status.text = error_string( remove_err )
 			return
@@ -523,7 +524,8 @@ func save() -> Error:
 
 	if user_map.actions.is_empty():
 		if not user_path.is_empty() and ResourceLoader.exists( user_path ):
-			var remove_err:Error = _delete_user_file()
+			# user:// is not a res:// path. Delete needs the OS path.
+			var remove_err:Error = DirAccess.remove_absolute( ProjectSettings.globalize_path( user_path ) ) as Error
 			if remove_err != OK:
 				_status.text = error_string( remove_err )
 				return remove_err
@@ -738,10 +740,3 @@ func _refresh_status() -> void:
 		return
 
 	_status.text = user_path
-
-
-## [code]user://[/code] is not a [code]res://[/code] path. Delete needs the OS path.
-## The caller has already checked that [member user_path] names a file.
-func _delete_user_file() -> Error:
-	var abs_path:String = ProjectSettings.globalize_path( user_path )
-	return DirAccess.remove_absolute( abs_path ) as Error

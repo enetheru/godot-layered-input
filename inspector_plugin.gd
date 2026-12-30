@@ -33,10 +33,6 @@ var _insp_resized_cb:Callable = Callable()
 #             ███████   ████   ███████ ██   ████    ██    ███████              #
 func                        __________EVENTS_________              ()->void:pass
 
-func _on_inspector_resized() -> void:
-	_fit_inspector_height()
-
-
 #      ██████  ██    ██ ███████ ██████  ██████  ██ ██████  ███████ ███████     #
 #     ██    ██ ██    ██ ██      ██   ██ ██   ██ ██ ██   ██ ██      ██          #
 #     ██    ██ ██    ██ █████   ██████  ██████  ██ ██   ██ █████   ███████     #
@@ -81,7 +77,7 @@ func _parse_begin( object:Object ) -> void:
 
 	var insp:EditorInspector = EditorInterface.get_inspector()
 	if insp != null:
-		_insp_resized_cb = Callable( self, &"_on_inspector_resized" )
+		_insp_resized_cb = Callable( self, &"_fit_inspector_height" )
 		if not insp.resized.is_connected( _insp_resized_cb ):
 			var err:Error = insp.resized.connect( _insp_resized_cb ) as Error
 			if err != OK:

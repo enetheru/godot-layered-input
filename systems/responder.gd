@@ -153,7 +153,18 @@ func set_active( value:bool ) -> void:
 	if active:
 		_tree.rebuild_record( self )
 	else:
-		_erase_filled_walks()
+		# The record stays linked. Each filled slot loses this one member.
+		if input.is_valid():
+			_tree.erase_from_walk( self, &"_input" )
+
+		if shortcut_input.is_valid():
+			_tree.erase_from_walk( self, &"_shortcut_input" )
+
+		if unhandled_key_input.is_valid():
+			_tree.erase_from_walk( self, &"_unhandled_key_input" )
+
+		if unhandled_input.is_valid():
+			_tree.erase_from_walk( self, &"_unhandled_input" )
 
 	if was_contributing or (has_map and active):
 		# collect names to patch
@@ -229,39 +240,18 @@ func _write_callback( slot:StringName, was_filled:bool, now_filled:bool, value:C
 		return
 
 	if was_filled != now_filled:
-		_retarget_walk( slot, now_filled )
+		# A filled slot is an insertion. An emptied slot is one record leaving that walk.
+		if now_filled:
+			# One filled callback. The insertion case of rebuilding the walks.
+			var slots:Dictionary[StringName, bool] = {}
+			slots[slot] = true
+			_tree.rebuild_walks( slots )
+		else:
+			_tree.erase_from_walk( self, slot )
 		return
 
 	if was_filled:
 		_tree.replace_call( self, slot, value )
-
-
-# A filled slot is an insertion. An emptied slot is one record leaving that walk.
-# Callers skip this when the filled state is unchanged or the record is unlinked.
-func _retarget_walk( slot:StringName, now_filled:bool ) -> void:
-	if now_filled:
-		# One filled callback. The insertion case of rebuilding the walks.
-		var slots:Dictionary[StringName, bool] = {}
-		slots[slot] = true
-		_tree.rebuild_walks( slots )
-		return
-
-	_tree.erase_from_walk( self, slot )
-
-
-# The record stays linked. Each filled slot loses this one member.
-func _erase_filled_walks() -> void:
-	if input.is_valid():
-		_tree.erase_from_walk( self, &"_input" )
-
-	if shortcut_input.is_valid():
-		_tree.erase_from_walk( self, &"_shortcut_input" )
-
-	if unhandled_key_input.is_valid():
-		_tree.erase_from_walk( self, &"_unhandled_key_input" )
-
-	if unhandled_input.is_valid():
-		_tree.erase_from_walk( self, &"_unhandled_input" )
 
 
 #region Children

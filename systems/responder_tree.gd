@@ -32,7 +32,7 @@ const CALLBACK_SLOTS:Array[StringName] = [
 	&"_unhandled_input",
 ]
 
-# _can_rebuild returns this when root has been freed. _rebuild_checked drops the queue for it.
+# _rebuild_checked uses this when root has been freed, then drops the queue.
 const _RebuildRootGone:String = "The root is gone."
 
 # No splice since the last compose. A patch then scans every layer.
@@ -421,25 +421,18 @@ func _schedule_rebuild() -> void:
 	_rebuild_checked.call_deferred()
 
 
-# Empty when an idle compose may run.
-func _can_rebuild() -> String:
-	if _rebuilding:
-		return "A compose is in progress."
-
-	if not _rebuild_scheduled:
-		return "The queue was consumed."
-
-	if not is_instance_valid( root ):
-		return _RebuildRootGone
-
-	return ""
-
-
 # Idle entry. A freed root drops the queue and wakes until_rebuilt.
 # A consumed queue releases held events. An empty reason posts the live compose.
 func _rebuild_checked() -> bool:
 	_kick_queued = false
-	var reason:String = _can_rebuild()
+	# Empty when an idle compose may run.
+	var reason:String = ""
+	if _rebuilding:
+		reason = "A compose is in progress."
+	elif not _rebuild_scheduled:
+		reason = "The queue was consumed."
+	elif not is_instance_valid( root ):
+		reason = _RebuildRootGone
 	if reason.is_empty():
 		# Taken here, not when the rebuild is queued, so later edits in this frame join this compose.
 		_hold_rebuild_lock()
@@ -1063,41 +1056,6 @@ func _compose_names(
 		_resolve_name( action_name, source_row, share, false, dirty, baseline_fill )
 
 
-# Duplicated events for [param ia]. The copy stays while [param ia] still holds
-# the same event objects. A field edit on one of those objects is not seen here.
-func _cached_events( ia:InputAction ) -> Array[InputEvent]:
-	var id:int = ia.get_instance_id()
-	if _dup_events.has( id ):
-		var row:Dictionary = _dup_events[id]
-		var owner:WeakRef = row[&"owner"]
-		var held:Array[InputEvent] = row[&"source"]
-		var live:Variant = owner.get_ref()
-		var probe:CustomInputMap = root.input_map
-		if live == ia and is_instance_valid( probe ) \
-		and probe._same_event_objects( ia.events, held ):
-			return row[&"events"]
-
-		# This id belonged to a freed action. Drop every freed copy before the id is reused.
-		if live == null:
-			sweep_cached_events()
-
-	var stored:Array[InputEvent] = []
-	var source:Array[InputEvent] = []
-	var evs:Array[InputEvent] = ia.events
-	for i:int in evs.size():
-		var ev:InputEvent = evs[i]
-		if is_instance_valid( ev ):
-			source.append( ev )
-			stored.append( ev.duplicate() as InputEvent )
-
-	_dup_events[id] = {
-		&"owner": weakref( ia ),
-		&"events": stored,
-		&"source": source,
-	}
-	return stored
-
-
 # Drop copies whose source action has been freed.
 func sweep_cached_events() -> void:
 	var dead:Array[int] = []
@@ -1109,38 +1067,6 @@ func sweep_cached_events() -> void:
 	for id:int in dead:
 		@warning_ignore("return_value_discarded")
 		_dup_events.erase( id )
-
-
-# Settles one composed row on effective_map.
-# [param events] are the objects to store. The caller has already chosen them.
-# An existing row with the same deadzone and the same event objects stays,
-# so a later compose does not allocate it again.
-# [param known_absent] skips the dictionary probe. A fresh table uses it.
-# Returns true when the stored row changes. A null [param source_action] stores
-# a null placeholder.
-func _resolve_action(
-			action_name:StringName,
-			source_action:InputAction,
-			events:Array[InputEvent],
-			known_absent:bool = false ) -> bool:
-	if source_action == null:
-		if not known_absent \
-		and effective_map.actions.has( action_name ) \
-		and effective_map.actions[action_name] == null:
-			return false
-		effective_map.actions[action_name] = null
-		return true
-
-	var row_deadzone:float = source_action.deadzone
-	if not known_absent and effective_map.actions.has( action_name ):
-		var existing:InputAction = effective_map.actions[action_name]
-		if existing != null \
-				and is_equal_approx( existing.deadzone, row_deadzone ) \
-				and effective_map._same_event_objects( existing.events, events ):
-			return false
-
-	effective_map.actions[action_name] = InputAction.new( row_deadzone, events, false )
-	return true
 
 
 # The same source, revision, and share flag still produced the stored row.
@@ -1168,9 +1094,72 @@ func _resolve_name(
 
 	var events:Array[InputEvent] = []
 	if source_row != null:
-		events = source_row.events if share else _cached_events( source_row )
+		if share:
+			events = source_row.events
+		else:
+			# Duplicated events for source_row. The copy stays while source_row still holds
+			# the same event objects. A field edit on one of those objects is not seen here.
+			var id:int = source_row.get_instance_id()
+			var reused:bool = false
+			if _dup_events.has( id ):
+				var row:Dictionary = _dup_events[id]
+				var owner:WeakRef = row[&"owner"]
+				var held:Array[InputEvent] = row[&"source"]
+				var live:Variant = owner.get_ref()
+				var probe:CustomInputMap = root.input_map
+				if live == source_row and is_instance_valid( probe ) \
+				and probe._same_event_objects( source_row.events, held ):
+					events = row[&"events"]
+					reused = true
+				# This id belonged to a freed action. Drop every freed copy before the id is reused.
+				elif live == null:
+					sweep_cached_events()
 
-	if _resolve_action( action_name, source_row, events, filling ):
+			if not reused:
+				var stored:Array[InputEvent] = []
+				var source:Array[InputEvent] = []
+				var evs:Array[InputEvent] = source_row.events
+				for i:int in evs.size():
+					var ev:InputEvent = evs[i]
+					if is_instance_valid( ev ):
+						source.append( ev )
+						stored.append( ev.duplicate() as InputEvent )
+
+				_dup_events[id] = {
+					&"owner": weakref( source_row ),
+					&"events": stored,
+					&"source": source,
+				}
+				events = stored
+
+	# Settles one composed row on effective_map.
+	# events are the objects to store. The caller has already chosen them.
+	# An existing row with the same deadzone and the same event objects stays,
+	# so a later compose does not allocate it again.
+	# filling skips the dictionary probe. A fresh table uses it.
+	# A null source_row stores a null placeholder.
+	var row_changed:bool = false
+	if source_row == null:
+		if filling \
+		or not effective_map.actions.has( action_name ) \
+		or effective_map.actions[action_name] != null:
+			effective_map.actions[action_name] = null
+			row_changed = true
+	else:
+		var row_deadzone:float = source_row.deadzone
+		var keep_row:bool = false
+		if not filling and effective_map.actions.has( action_name ):
+			var existing:InputAction = effective_map.actions[action_name]
+			if existing != null \
+					and is_equal_approx( existing.deadzone, row_deadzone ) \
+					and effective_map._same_event_objects( existing.events, events ):
+				keep_row = true
+
+		if not keep_row:
+			effective_map.actions[action_name] = InputAction.new( row_deadzone, events, false )
+			row_changed = true
+
+	if row_changed:
 		dirty[action_name] = true
 	_winner_action[action_name] = source_row
 	_winner_rev[action_name] = rev
@@ -1241,7 +1230,19 @@ func dispatch( slot:StringName, viewport:Viewport, event:InputEvent ) -> void:
 		await wait_input()
 
 	# The cached array is the snapshot. A write during this pass replaces it, so this event keeps these callables.
-	var calls:Array = _calls[slot]
+	# The typed arrays are the ones a pass reads. The dictionary is the write path.
+	var calls:Array
+	match slot:
+		&"_input":
+			calls = _input_calls
+		&"_shortcut_input":
+			calls = _shortcut_input_calls
+		&"_unhandled_key_input":
+			calls = _unhandled_key_input_calls
+		&"_unhandled_input":
+			calls = _unhandled_input_calls
+		_:
+			calls = _calls[slot]
 	var live:Array = _live_gens[slot]
 	var gen:int = _call_gen[slot]
 	live.append( gen )

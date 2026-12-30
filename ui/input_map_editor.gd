@@ -254,7 +254,7 @@ func _on_add_action_pressed() -> void:
 
 func _on_action_edited() -> void:
 	var ti:TreeItem = action_tree.get_edited()
-	if ti == null or not _item_is_editable( ti ):
+	if ti == null or not ti.get_meta( &"__editable", false ):
 		return
 
 	_set_mutation_context( ti )
@@ -346,7 +346,7 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 
 	match id:
 		ItemButton.ADD_EVENT:
-			if not _item_is_editable( item ):
+			if item == null or not item.get_meta( &"__editable", false ):
 				return
 
 			_set_mutation_context( item )
@@ -356,7 +356,7 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 			event_config_dlg.popup_and_configure( null, _current_action_name, _current_action )
 
 		ItemButton.EDIT_EVENT:
-			if not _item_is_editable( item ):
+			if item == null or not item.get_meta( &"__editable", false ):
 				return
 
 			var parent:TreeItem = item.get_parent()
@@ -369,14 +369,14 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 				event_config_dlg.popup_and_configure( ie, _current_action_name, _current_action )
 
 		ItemButton.REMOVE_ACTION:
-			if not _item_is_editable( item ):
+			if item == null or not item.get_meta( &"__editable", false ):
 				return
 
 			_set_mutation_context( item )
 			action_removed.emit( item.get_meta( &"__name" ) )
 
 		ItemButton.REMOVE_EVENT:
-			if not _item_is_editable( item ):
+			if item == null or not item.get_meta( &"__editable", false ):
 				return
 
 			var parent:TreeItem = item.get_parent()
@@ -392,7 +392,7 @@ func _on_tree_button_pressed( item:TreeItem, _column:int, id:int, mouse_button:i
 			action_edited.emit( action_name, action )
 
 		ItemButton.REVERT_ACTION:
-			if not _item_is_editable( item ):
+			if item == null or not item.get_meta( &"__editable", false ):
 				return
 
 			if not item.has_meta( &"__action_initial" ):
@@ -411,7 +411,7 @@ func _on_tree_item_activated() -> void:
 	if item == null or not item.has_meta( &"__event" ):
 		return
 
-	if not _item_is_editable( item ):
+	if item == null or not item.get_meta( &"__editable", false ):
 		return
 
 	_on_tree_button_pressed( item, 2, ItemButton.EDIT_EVENT, MOUSE_BUTTON_LEFT )
@@ -577,7 +577,13 @@ func _on_open_map_changed() -> void:
 func                        ________OVERRIDES________              ()->void:pass
 
 func _ready() -> void:
-	_ensure_button_icons()
+	# TreeItem buttons size to the texture; scale once for layout.
+	_button_icon_add = IconCache.at_size( IconCache.get_icon( &"ADD" ), TREE_BUTTON_SIZE )
+	_button_icon_edit = IconCache.at_size( IconCache.get_icon( &"EDIT" ), TREE_BUTTON_SIZE )
+	_button_icon_remove = IconCache.at_size( IconCache.get_icon( &"REMOVE" ), TREE_BUTTON_SIZE )
+	_button_icon_revert = IconCache.at_size( IconCache.get_icon( &"RELOAD" ), TREE_BUTTON_SIZE )
+	# Real Button controls can keep the source icon; expand_icon handles fit.
+	add_btn.icon = IconCache.get_icon( &"ADD" )
 
 	action_tree.columns = 3
 	action_tree.set_column_title( Column.ACTION, "Action" )
@@ -928,26 +934,6 @@ func                        __Looks__________________              ()->void:pass
 # ╰────────────────────────
 
 
-func _ensure_button_icons() -> void:
-	# TreeItem buttons size to the texture; scale once for layout.
-	_button_icon_add = IconCache.at_size( IconCache.get_icon( &"ADD" ), TREE_BUTTON_SIZE )
-	_button_icon_edit = IconCache.at_size( IconCache.get_icon( &"EDIT" ), TREE_BUTTON_SIZE )
-	_button_icon_remove = IconCache.at_size( IconCache.get_icon( &"REMOVE" ), TREE_BUTTON_SIZE )
-	_button_icon_revert = IconCache.at_size( IconCache.get_icon( &"RELOAD" ), TREE_BUTTON_SIZE )
-
-		# Real Button controls can keep the source icon; expand_icon handles fit.
-	add_btn.icon = IconCache.get_icon( &"ADD" )
-
-
-func _apply_action_row_chrome( item:TreeItem ) -> void:
-	# Transparent bg colour (engine prop_subsection is alpha 0); StyleBoxes paint the bar.
-	var transparent:Color = Color( 1, 1, 1, 0 )
-	item.set_custom_bg_color( Column.ACTION, transparent )
-	item.set_custom_bg_color( Column.DEADZONE, transparent )
-	item.set_custom_stylebox( Column.ACTION, _sb_subsection_left )
-	item.set_custom_stylebox( Column.DEADZONE, _sb_subsection_right )
-
-
 #endregion Looks
 
 #region Filters
@@ -1046,10 +1032,6 @@ func _collect_collapsed( item:TreeItem, out:Dictionary ) -> void:
 	while child:
 		_collect_collapsed( child, out )
 		child = child.get_next()
-
-
-func _item_is_editable( item:TreeItem ) -> bool:
-	return item != null and item.get_meta( &"__editable", false)
 
 
 func _populate_map_actions(
@@ -1206,7 +1188,12 @@ func _add_action_item(
 	action_item.collapsed = collapsed.get( select_key, false )
 
 	# Joined rounded bar on cols 0–1 (engine prop_subsection_stylebox_left/right).
-	_apply_action_row_chrome( action_item )
+	# Transparent bg colour (engine prop_subsection is alpha 0); StyleBoxes paint the bar.
+	var transparent:Color = Color( 1, 1, 1, 0 )
+	action_item.set_custom_bg_color( Column.ACTION, transparent )
+	action_item.set_custom_bg_color( Column.DEADZONE, transparent )
+	action_item.set_custom_stylebox( Column.ACTION, _sb_subsection_left )
+	action_item.set_custom_stylebox( Column.DEADZONE, _sb_subsection_right )
 
 	action_item.set_cell_mode( Column.ACTION, TreeItem.CELL_MODE_STRING )
 	action_item.set_text( Column.ACTION, action_info.name )
@@ -1303,7 +1290,7 @@ func _get_drag_data_fw( at_position:Vector2 ) -> Variant:
 	if selected == null:
 		selected = action_tree.get_selected()
 
-	if selected == null or not _item_is_editable( selected ):
+	if selected == null or not selected.get_meta( &"__editable", false ):
 		return null
 
 	if not selected.has_meta( &"__action" ) and not selected.has_meta( &"__event" ):
@@ -1335,7 +1322,7 @@ func _can_drop_data_fw( at_position:Vector2, data:Variant ) -> bool:
 	if selected == null or item == null or item == source:
 		return false
 
-	if not _item_is_editable( selected ) or not _item_is_editable( item ):
+	if selected == null or not selected.get_meta( &"__editable", false ) or item == null or not item.get_meta( &"__editable", false ):
 		return false
 
 	# Never drag across different map files.

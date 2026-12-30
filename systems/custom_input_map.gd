@@ -84,10 +84,8 @@ func                        __Actions________________              ()->void:pass
 ## [code]EditorPropertyDictionary[/code] receives a property write, then
 ## [method Object.notify_property_list_changed].
 func refresh_actions_inspector() -> void:
-	var copy:Dictionary[StringName, InputAction] = {}
-	for k:StringName in actions:
-		copy[k] = actions[k]
-	actions = copy
+	# Shallow copy keeps the same InputAction instances and is the property write.
+	actions = actions.duplicate()
 	notify_property_list_changed()
 
 

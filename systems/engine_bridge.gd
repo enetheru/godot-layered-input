@@ -278,10 +278,24 @@ static func save_to_config( map:CustomInputMap, path:String ) -> Error:
 	assert( not path.is_empty(), "EngineBridge.save_to_config: empty path" )
 	var cfg:ConfigFile = ConfigFile.new()
 	for action_name:StringName in map.actions:
+		# project.godot-shaped dictionary for one action (null → empty defaults).
+		var ia:InputAction = map.actions[action_name]
+		var events:Array = []
+		var deadzone:float = default_deadzone
+		if is_instance_valid( ia ):
+			deadzone = ia.deadzone
+			var evs:Array[InputEvent] = ia.events
+			for i:int in evs.size():
+				var ie:InputEvent = evs[i]
+				if is_instance_valid( ie ):
+					events.append( ie )
 		cfg.set_value(
 				"input",
 				action_name,
-				_action_to_project_dict( map.actions[action_name] ) )
+				{
+					&"deadzone": deadzone,
+					&"events": events,
+				} )
 	var err:Error = cfg.save( path )
 	if err != OK:
 		push_error(
@@ -316,39 +330,16 @@ static func create_from_config( path:String ) -> CustomInputMap:
 		var action_dict:Dictionary = value
 		var fallback_deadzone:float = default_deadzone
 		var deadzone:float = action_dict.get( &"deadzone", fallback_deadzone )
-		var events:Array[InputEvent] = _events_from_project_variant(
-				action_dict.get( &"events", [] ) )
+		# Coerce ConfigFile / project events value into typed InputEvents.
+		var raw:Variant = action_dict.get( &"events", [] )
+		var events:Array[InputEvent] = []
+		if raw is Array:
+			for item:Variant in raw:
+				if item is InputEvent:
+					var ie:InputEvent = item
+					if is_instance_valid( ie ):
+						events.append( ie )
 		var _ia:InputAction = map.add_action( key, deadzone, events )
 	return map
-
-
-## project.godot-shaped dictionary for one action (null → empty defaults).
-static func _action_to_project_dict( ia:InputAction ) -> Dictionary:
-	var events:Array = []
-	var deadzone:float = default_deadzone
-	if is_instance_valid( ia ):
-		deadzone = ia.deadzone
-		var evs:Array[InputEvent] = ia.events
-		for i:int in evs.size():
-			var ie:InputEvent = evs[i]
-			if is_instance_valid( ie ):
-				events.append( ie )
-	return {
-		&"deadzone": deadzone,
-		&"events": events,
-	}
-
-
-## Coerce ConfigFile / project [code]events[/code] value into typed InputEvents.
-static func _events_from_project_variant( raw:Variant ) -> Array[InputEvent]:
-	var out:Array[InputEvent] = []
-	if not ( raw is Array ):
-		return out
-	for item:Variant in raw:
-		if item is InputEvent:
-			var ie:InputEvent = item
-			if is_instance_valid( ie ):
-				out.append( ie )
-	return out
 
 #endregion Project config

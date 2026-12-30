@@ -209,7 +209,9 @@ func add_responder( record:Responder ) -> void:
 
 ## Detach [param record] from the link tree.
 func remove_responder( record:Responder ) -> void:
-	assert(is_instance_valid(tree), "missing ResponderTree")
+	# Quit exits this last autoload first, so a later unmount finds no tree.
+	if not is_instance_valid(tree):
+		return
 	# Finishes before return unless a rebuild holds the lock.
 	# Then the change waits inside the call.
 	@warning_ignore("missing_await")

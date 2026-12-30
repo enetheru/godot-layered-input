@@ -154,12 +154,8 @@ func _on_listen_input_changed( event:InputEvent ) -> void:
 		var mod:InputEventWithModifiers = event
 		mod.window_id = 0
 
-	event.device = _get_current_device()
+	event.device = device_opt.selected - 1
 	_set_event( event, original )
-
-
-func _on_search_term_updated( _term:String = "" ) -> void:
-	_request_input_list_update()
 
 
 func _on_input_list_item_activated() -> void:
@@ -171,7 +167,10 @@ func _on_input_list_item_activated() -> void:
 func _on_input_list_item_selected() -> void:
 	# Record intent only; apply at idle time so highlight-from-match can cancel.
 	_pending_list_item = input_tree.get_selected()
-	_request_list_selection_apply()
+	# Flag a manual-list pick; at most one call_deferred is queued.
+	if not _want_list_selection:
+		_want_list_selection = true
+		_apply_list_selection.call_deferred()
 
 
 func _on_mod_toggled( pressed:bool, index:int ) -> void:
@@ -272,7 +271,7 @@ func _ready() -> void:
 	_mod_checkboxes = [alt_cb, shift_cb, ctrl_cb, windows_cb]
 
 	_connect_sig( event_listener_edit.event_changed, _on_listen_input_changed )
-	_connect_sig( filter_input_le.text_changed, _on_search_term_updated )
+	_connect_sig( filter_input_le.text_changed, _request_input_list_update )
 	_connect_sig( input_tree.item_activated, _on_input_list_item_activated )
 	_connect_sig( input_tree.item_selected, _on_input_list_item_selected )
 	_connect_sig( device_opt.item_selected, _on_device_selection_changed )
@@ -527,7 +526,7 @@ func _sync_options_from_event(
 	or event is InputEventJoypadMotion \
 	or event is InputEventMouseButton:
 		show_device = true
-		_set_current_device( event.device )
+		device_opt.select( event.device + 1 )
 
 	mod_hbox.visible = show_mods
 	device_hbox.visible = show_device
@@ -570,20 +569,11 @@ func _apply_selected_key_mode( ie:InputEventKey ) -> void:
 
 ## Flag a manual-picker rebuild; at most one [method Object.call_deferred] is queued.
 ## Runs at idle time (end of process/physics frames), not “next frame”.
-func _request_input_list_update() -> void:
+func _request_input_list_update( _term:String = "" ) -> void:
 	if _want_input_list_update:
 		return
 	_want_input_list_update = true
 	_update_input_list.call_deferred()
-
-
-## Flag a manual-list pick; at most one [method Object.call_deferred] is queued.
-## Runs at idle time (end of process/physics frames), not “next frame”.
-func _request_list_selection_apply() -> void:
-	if _want_list_selection:
-		return
-	_want_list_selection = true
-	_apply_list_selection.call_deferred()
 
 
 ## Apply [member _pending_list_item] as the configured binding (user pick only).
@@ -615,20 +605,20 @@ func _apply_list_selection() -> void:
 			var ie:InputEventMouseButton = InputEventMouseButton.new()
 			ie.button_index = selected.get_meta( &"__index" )
 			_apply_mod_checkboxes( ie )
-			ie.device = _get_current_device()
+			ie.device = device_opt.selected - 1
 			_set_event( ie, ie, false )
 
 		EventListenerLineEdit.InputType.JOY_BUTTON:
 			var ie:InputEventJoypadButton = InputEventJoypadButton.new()
 			ie.button_index = selected.get_meta( &"__index" )
-			ie.device = _get_current_device()
+			ie.device = device_opt.selected - 1
 			_set_event( ie, ie, false )
 
 		EventListenerLineEdit.InputType.JOY_MOTION:
 			var ie:InputEventJoypadMotion = InputEventJoypadMotion.new()
 			ie.axis = selected.get_meta( &"__axis" )
 			ie.axis_value = selected.get_meta( &"__value" )
-			ie.device = _get_current_device()
+			ie.device = device_opt.selected - 1
 			_set_event( ie, ie, false )
 
 
@@ -675,7 +665,7 @@ func _update_input_list() -> void:
 			var mb:InputEventMouseButton = InputEventMouseButton.new()
 			mb.button_index = btn as MouseButton
 			var desc:String = EventListenerLineEdit.get_event_text( mb, false )
-			if not _matches_search( desc, search_term ):
+			if not ( search_term.is_empty() or desc.containsn( search_term ) ):
 				continue
 			var item:TreeItem = input_tree.create_item( mouse_root )
 			item.set_text( Column.LABEL, desc )
@@ -691,7 +681,7 @@ func _update_input_list() -> void:
 			var joyb:InputEventJoypadButton = InputEventJoypadButton.new()
 			joyb.button_index = i as JoyButton
 			var desc:String = EventListenerLineEdit.get_event_text( joyb, false )
-			if not _matches_search( desc, search_term ):
+			if not ( search_term.is_empty() or desc.containsn( search_term ) ):
 				continue
 			var item:TreeItem = input_tree.create_item( joyb_root )
 			item.set_text( Column.LABEL, desc )
@@ -710,7 +700,7 @@ func _update_input_list() -> void:
 			joym.axis = axis as JoyAxis
 			joym.axis_value = float( direction )
 			var desc:String = EventListenerLineEdit.get_event_text( joym, false )
-			if not _matches_search( desc, search_term ):
+			if not ( search_term.is_empty() or desc.containsn( search_term ) ):
 				continue
 			var item:TreeItem = input_tree.create_item( joya_root )
 			item.set_text( Column.LABEL, desc )
@@ -736,7 +726,7 @@ func _select_matching_input_list_item( event:InputEvent ) -> void:
 		var input_item:TreeItem = category.get_first_child()
 		if is_instance_valid( input_item ):
 			var input_type:int = category.get_meta( &"__type", 0 )
-			if _event_matches_list_type( event, input_type ):
+			if _input_type_for_event( event ) == input_type:
 				while input_item:
 					if _list_item_matches_event( input_item, event ):
 						category.collapsed = false
@@ -750,15 +740,10 @@ func _select_matching_input_list_item( event:InputEvent ) -> void:
 		category = category.get_next()
 
 
-# True when [param text] should appear under the current search box filter.
-func _matches_search( text:String, search_term:String ) -> bool:
-	return search_term.is_empty() or text.containsn( search_term )
-
-
 # Predicate for [method Array.filter] over keycodes (empty names dropped).
 func _keycode_matches_search( keycode:int, search_term:String ) -> bool:
 	var key_name:String = OS.get_keycode_string( keycode )
-	return not key_name.is_empty() and _matches_search( key_name, search_term )
+	return not key_name.is_empty() and ( search_term.is_empty() or key_name.containsn( search_term ) )
 
 
 # [EventListenerLineEdit.InputType] bit for [param event], or 0 if unsupported.
@@ -772,10 +757,6 @@ func _input_type_for_event( event:InputEvent ) -> int:
 	if event is InputEventMouseButton:
 		return EventListenerLineEdit.InputType.MOUSE_BUTTON
 	return 0
-
-
-func _event_matches_list_type( event:InputEvent, input_type:int ) -> bool:
-	return _input_type_for_event( event ) == input_type
 
 
 func _list_item_matches_event( item:TreeItem, event:InputEvent ) -> bool:
@@ -795,14 +776,6 @@ func _list_item_matches_event( item:TreeItem, event:InputEvent ) -> bool:
 		var mb:InputEventMouseButton = event
 		return mb.button_index == item.get_meta( &"__index" )
 	return false
-
-
-func _set_current_device( device:int ) -> void:
-	device_opt.select( device + 1 )
-
-
-func _get_current_device() -> int:
-	return device_opt.selected - 1
 
 
 func _sync_ok_enabled() -> void:

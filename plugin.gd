@@ -83,7 +83,7 @@ func _on_edited_object_changed() -> void:
 		if is_instance_valid(map):
 			return
 
-	if _is_host_inspector():
+	if ( is_instance_valid(_session) and _session.is_inspector() ):
 		return
 
 	_clear_edited_map()
@@ -225,10 +225,10 @@ func _get_plugin_icon() -> Texture2D:
 
 ## Show or hide the main-screen panel when that host is applied.
 func _make_visible( visible:bool ) -> void:
-	if _shutting_down or not _is_host_main_screen():
+	if _shutting_down or not ( is_instance_valid(_session) and _session.is_main_screen() ):
 		return
 
-	var panel:InputMapEditor = _session_panel()
+	var panel:InputMapEditor = ( _session.panel if is_instance_valid(_session) else null )
 	if is_instance_valid( panel ):
 		panel.visible = visible
 
@@ -276,7 +276,7 @@ func                        __Inspector_plugin_API___              ()->void:pass
 
 ## True when inspector host is applied and [param object] is a [CustomInputMap].
 func inspector_can_handle( object:Object ) -> bool:
-	return _is_host_inspector() and (object is CustomInputMap)
+	return ( is_instance_valid(_session) and _session.is_inspector() ) and (object is CustomInputMap)
 
 
 ## Register an inspector-hosted [InputMapEditor] for dirty tracking and defaults.
@@ -312,7 +312,7 @@ func unbind_inspector_editor( editor:InputMapEditor ) -> void:
 ## First open map (panel or inspector) that contains [param action], or null.
 func inspector_map_for_action( action:InputAction ) -> CustomInputMap:
 	var maps:Array[CustomInputMap] = []
-	var panel:InputMapEditor = _session_panel()
+	var panel:InputMapEditor = ( _session.panel if is_instance_valid(_session) else null )
 	if panel != null:
 		maps.append_array( panel.open_maps )
 
@@ -344,26 +344,6 @@ func                        __Host_session___________              ()->void:pass
 # │|_||_\___/__/\__| /__/\___/__/__/_\___/_||_|
 # ╰─────────────────────────────────────────────
 
-func _session_kind() -> int:
-	return _session.kind if is_instance_valid(_session) else -1
-
-
-func _session_panel() -> InputMapEditor:
-	return _session.panel if is_instance_valid(_session) else null
-
-
-func _session_dock() -> EditorDock:
-	return _session.dock if is_instance_valid(_session) else null
-
-
-func _is_host_main_screen() -> bool:
-	return is_instance_valid(_session) and _session.is_main_screen()
-
-
-func _is_host_inspector() -> bool:
-	return is_instance_valid(_session) and _session.is_inspector()
-
-
 func _attach_session( desired_kind:int ) -> void:
 	var panel:InputMapEditor = null
 	if desired_kind != InputMapEditorSettings.HostMode.INSPECTOR:
@@ -380,7 +360,7 @@ func _detach_session() -> void:
 	if not is_instance_valid(_session):
 		return
 
-	var panel:InputMapEditor = _session_panel()
+	var panel:InputMapEditor = ( _session.panel if is_instance_valid(_session) else null )
 	if is_instance_valid( panel ) \
 	and panel.resource_modified.is_connected( _on_resource_modified ):
 		panel.resource_modified.disconnect( _on_resource_modified )
@@ -400,7 +380,7 @@ func _rehost() -> void:
 		return
 
 	var desired:int = opts.host_mode
-	var applied:int = _session_kind()
+	var applied:int = ( _session.kind if is_instance_valid(_session) else -1 )
 	if is_instance_valid(_session) and applied == desired:
 		return
 
@@ -434,18 +414,18 @@ func _raise_editor_if_needed() -> void:
 	if not _auto_raise or _shutting_down:
 		return
 
-	if _is_host_inspector():
+	if ( is_instance_valid(_session) and _session.is_inspector() ):
 		return
 
-	var panel:InputMapEditor = _session_panel()
+	var panel:InputMapEditor = ( _session.panel if is_instance_valid(_session) else null )
 	if is_instance_valid( panel ):
 		return
 
-	if _is_host_main_screen():
+	if ( is_instance_valid(_session) and _session.is_main_screen() ):
 		EditorInterface.set_main_screen_editor( MAIN_SCREEN_NAME )
 		return
 
-	var dock:EditorDock = _session_dock()
+	var dock:EditorDock = ( _session.dock if is_instance_valid(_session) else null )
 	if is_instance_valid( dock ):
 		dock.make_visible()
 
@@ -518,7 +498,7 @@ func _apply_settings_change( id:int, prop_name:StringName ) -> void:
 
 		&"panel_min_height":
 			panel_min_height = opts.panel_min_height
-			var panel:InputMapEditor = _session_panel()
+			var panel:InputMapEditor = ( _session.panel if is_instance_valid(_session) else null )
 			if is_instance_valid( panel ):
 				_apply_panel_defaults( panel )
 			if is_instance_valid( _inspector_editor ):
@@ -526,7 +506,7 @@ func _apply_settings_change( id:int, prop_name:StringName ) -> void:
 			_save_project_settings( "panel_min_height" )
 
 		&"default_deadzone":
-			var deadzone_panel:InputMapEditor = _session_panel()
+			var deadzone_panel:InputMapEditor = ( _session.panel if is_instance_valid(_session) else null )
 			if is_instance_valid( deadzone_panel ):
 				deadzone_panel.refresh()
 			if is_instance_valid( _inspector_editor ):
@@ -548,10 +528,10 @@ func _unbind_inspector_editor_any() -> void:
 
 
 func _active_editor() -> InputMapEditor:
-	if _is_host_inspector() and is_instance_valid( _inspector_editor ):
+	if ( is_instance_valid(_session) and _session.is_inspector() ) and is_instance_valid( _inspector_editor ):
 		return _inspector_editor
 
-	return _session_panel()
+	return ( _session.panel if is_instance_valid(_session) else null )
 
 
 func _edit_map( map:CustomInputMap, do_raise:bool = true ) -> void:
